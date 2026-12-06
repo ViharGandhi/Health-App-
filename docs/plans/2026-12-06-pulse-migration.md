@@ -135,7 +135,18 @@ Sleep planner, energy bank, journal impact, notifications, weekly/monthly report
    to a local fixture; back up the old files before deleting them.
 4. Recovery keeps its own sleep need; pulse's need and debt are used on the Sleep screen.
 
-## Still open
+## Decisions (user, 6 Dec 2026, second round)
+5. Copy pulse's code as is, including the Google client files derived from Hælan
+   (AGPL-3.0); the repo will be published under the same licence. Carry all Required
+   Notices and credits (pulse, noop, Hælan). Port TypeScript faithfully to Python.
+6. Production target: Oracle server. Keep the database layer deployment-ready
+   (env-configured DATABASE_URL, pooled connections, migrations, no localhost assumptions).
+7. Old data migration is not important: everything is re-fetched from the API.
+8. Old cache and fetch layers are removed and replaced by pulse's sync.
+9. Baselines: entered once from the previous app as the starting point; after that they
+   update only from our own data. No later manual edits.
+
+## Still open (superseded)
 1. Where Postgres runs (nothing is installed).
 2. Google-only sign-in (recommended for one user) vs. pulse's email/password accounts.
 3. Old data: migrate inputs and export the October week (recommended) vs. wipe all.

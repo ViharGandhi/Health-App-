@@ -62,6 +62,7 @@ from sleep_efficiency import SleepEfficiencyCalculator
 
 # ── App-layer imports ──────────────────────────────────────────────────────────
 from auth import router as auth_router, get_session, get_valid_access_token, set_session, COOKIE_NAME
+from sync.api import router as sync_router
 from google_health_client import GoogleHealthClient
 from sleep_trends import build_consistency_scores, build_sleep_trend, range_start, DateRangeError
 from sleep_stress_store import SleepStressStore
@@ -102,13 +103,21 @@ from models import (
 @asynccontextmanager
 async def lifespan(app):
     from awake_hr_scheduler import scheduler_loop
+    from sync import worker as sync_worker
     task = asyncio.create_task(scheduler_loop())
+    # The Postgres sync worker (pulse's 15-minute loop). SYNC_WORKER=0 turns it off; it also stays off
+    # without DATABASE_URL or Google credentials. A start failure never blocks the app.
+    try:
+        await asyncio.to_thread(sync_worker.start_worker)
+    except Exception as error:  # noqa: BLE001
+        logging.getLogger('uvicorn.error').error('Sync worker did not start: %s', type(error).__name__)
     try:
         yield
     finally:
         task.cancel()
         with suppress(asyncio.CancelledError):
             await task
+        sync_worker.stop_worker()
 
 
 app = FastAPI(
@@ -132,6 +141,7 @@ app.add_middleware(
 # Mount auth router
 app.include_router(auth_router)
 app.include_router(sleep_stage_webhook_router)
+app.include_router(sync_router)
 
 
 @app.middleware("http")

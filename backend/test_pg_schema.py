@@ -12,6 +12,8 @@ EXPECTED_TABLES = {
     'schema_migrations', 'users', 'oauth_tokens', 'user_profile_versions', 'sync_state', 'intraday_dirty',
     'daily_metrics', 'sleep_rhr', 'hrv_samples', 'hr_days', 'sleep_sessions', 'sleep_segments', 'exercises',
     'activity_level_intervals', 'strain_days', 'awake_heart_rate', 'effort_ratings', 'morning_checkins', 'baselines',
+    # 0002_sync
+    'raw_payloads', 'steps_days', 'daily_values', 'health_records',
 }
 
 
@@ -117,6 +119,12 @@ def insert_everything(pg, user):
         "INSERT INTO effort_ratings (user_id, activity_id, activity_date, rpe, minutes) VALUES (%(u)s, 'a', '2026-12-01', 5, 30)",
         "INSERT INTO morning_checkins (user_id, checkin_date, feeling) VALUES (%(u)s, '2026-12-01', 3)",
         "INSERT INTO baselines (user_id, metric, low, high, source) VALUES (%(u)s, 'hrv', 40, 60, 'manual')",
+        # 0002_sync
+        "INSERT INTO raw_payloads (user_id, type, range_start, range_end, body_hash, gz_body, fetched_at) "
+        "VALUES (%(u)s, 'sleep', now(), now(), 'h', '\\x00', now())",
+        "INSERT INTO steps_days (user_id, bucket, offsets, values) VALUES (%(u)s, '2026-12-01', '{60}', '{10}')",
+        "INSERT INTO daily_values (user_id, day, key, value) VALUES (%(u)s, '2026-12-01', 'floors', 3)",
+        "INSERT INTO health_records (user_id, id, kind, ts, day, data) VALUES (%(u)s, 'r1', 'ecg', now(), '2026-12-01', '{}')",
     ]
     for statement in statements:
         pg.execute(statement, {'u': user})

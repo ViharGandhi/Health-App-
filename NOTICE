@@ -1,0 +1,28 @@
+TODO(project owner): add this project's own copyright line here, e.g. "Copyright (c) <year> <name>".
+
+This project is licensed under the PolyForm Noncommercial License 1.0.0
+(see LICENSE). Use, modify and share it freely for any noncommercial purpose.
+Selling it, or using it in a commercial product, is not permitted.
+
+It ports code from Pulse to Python: the Google Health sync (backend/sync/:
+OAuth, API client, data-type catalogue, mappers, sync jobs, sample storage,
+the sync worker and time helpers), and will port scoring-adjacent code in
+later phases. Each ported module names its Pulse source file at the top.
+
+Credits
+
+- Pulse (https://github.com/adityaongit/pulse, at commit 15b236d),
+  PolyForm Noncommercial 1.0.0.
+  Copyright (c) 2026 Aditya Jindal.
+- noop (https://github.com/ryanbr/noop), PolyForm Noncommercial 1.0.0.
+  Pulse's recovery, strain, sleep, baseline and readiness scoring is a
+  TypeScript port of noop's Kotlin analytics, and its healthspan, stress,
+  health monitor and sleep planner models follow noop's methods.
+- Hælan (https://github.com/bardesss/haelan) for documenting how the
+  Google Health API behaves in practice: filters, rate limits and payload
+  shapes. Pulse's Google OAuth, client, catalogue and mapper files say they
+  follow patterns from Hælan (AGPL-3.0); those notes are kept in the ported
+  modules.
+
+Required Notice: Copyright (c) 2026 Aditya Jindal (https://github.com/adityaongit)
+Required Notice: Copyright 2026 NoopApp (https://github.com/ryanbr/noop), for the scoring code ported in src/core/scoring/
