@@ -47,6 +47,18 @@ def ceil_midnight(s: int, tz: str) -> int:
     return m if m >= s else local_midnight(add_days(local_day(s, tz), 1), tz)
 
 
+# Ojas change: keep only the Fitbit wearable's data. The account also holds Apple Health
+# (HEALTH_KIT) and Health Connect data, which measure HRV and sleep differently; mixing them
+# would corrupt Recovery's personal baselines. Pulse drops HEALTH_CONNECT for heart rate only.
+WEARABLES_FAMILY = 'users/me/dataSourceFamilies/google-wearables'
+KEPT_PLATFORMS = {'FITBIT', None}
+
+
+def fitbit_only(points: list) -> list:
+    return [p for p in points
+            if not isinstance(p, dict) or (p.get('dataSource') or {}).get('platform') in KEPT_PLATFORMS]
+
+
 @dataclass(frozen=True)
 class TimeWindow:
     start: int
@@ -281,7 +293,7 @@ class GoogleClient:
                 if type_id not in UNARCHIVED:
                     archive_page(self.db, self.user_id, type_id, range_start, range_end, body, self._fetched_at())
                 points, page_token = self._read_page(body, 'dataPoints', type_id)
-                on_page(points)
+                on_page(fitbit_only(points))
                 if not page_token:
                     break
 
@@ -328,7 +340,9 @@ class GoogleClient:
         while day < to_day:
             step = min(t.max_days, ROLLUP_MAX_DAYS)  # a daily type's list window is longer
             end = add_days(day, step) if add_days(day, step) < to_day else to_day
-            req = json.dumps({'range': {'start': _civil_date(day), 'end': _civil_date(end)}})
+            # Ojas change: roll up the Fitbit wearable's data only (the account also holds Apple Health data).
+            req = json.dumps({'range': {'start': _civil_date(day), 'end': _civil_date(end)},
+                              'dataSourceFamily': WEARABLES_FAMILY})
             body = self.request(f'{API}/{type_id}/dataPoints:dailyRollUp', f'{type_id} dailyRollUp', req)
             archive_page(self.db, self.user_id, type_id, local_midnight(day, self.tz), local_midnight(end, self.tz),
                          body, self._fetched_at())

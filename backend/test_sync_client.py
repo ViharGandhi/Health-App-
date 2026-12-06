@@ -333,3 +333,10 @@ def test_daily_rollup_posts_civil_ranges_of_at_most_14_days_with_an_exclusive_en
     assert '"end": {"date": {"year": 2026, "month": 10, "day": 1}}' in seen[2]
     with pytest.raises(GoogleError, match='unsupported_action'):
         c.daily_roll_up('sleep', '2026-09-01', '2026-09-02')
+
+
+def test_only_fitbit_wearable_points_are_kept():
+    from sync.client import fitbit_only
+    points = [{'dataSource': {'platform': 'FITBIT'}, 'v': 1}, {'dataSource': {'platform': 'HEALTH_KIT'}, 'v': 2},
+              {'dataSource': {'platform': 'HEALTH_CONNECT'}, 'v': 3}, {'v': 4}]
+    assert [p['v'] for p in fitbit_only(points)] == [1, 4]
