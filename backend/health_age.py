@@ -273,10 +273,13 @@ def ready_estimate(snapshot: dict) -> Optional[str]:
 
 
 def present(snapshots: dict[date, dict], latest: date, today: date, birth: Optional[date], *, is_mock: bool,
-            finalized: Optional[set] = None) -> dict:
+            finalized: Optional[set] = None, shown: Optional[date] = None) -> dict:
     """The /api/health-age response from the stored or computed snapshots (Health Age applied with the age on each
-    Sunday)."""
-    current = snapshots[latest]
+    Sunday). `shown`: one of the loaded Sundays to present instead of the latest (the screen's week switcher); its
+    history and pace use the Sundays up to it. Anything else falls back to the latest."""
+    if shown not in snapshots or shown > latest:
+        shown = latest
+    current = snapshots[shown]
 
     def aged(sunday: date, snap: dict):
         if snap['delta_years'] is None or birth is None:
@@ -286,12 +289,13 @@ def present(snapshots: dict[date, dict], latest: date, today: date, birth: Optio
     history = [{'date': s.isoformat(), 'state': snap['state'], 'valid_weeks': snap['valid_weeks'],
                 'delta_years': snap['delta_years'], 'health_age': aged(s, snap),
                 'chronological_age': age_years(birth, s) if birth else None}
-               for s, snap in sorted(snapshots.items())]
-    chronological = age_years(birth, latest) if birth else None
-    value = aged(latest, current)
+               for s, snap in sorted(snapshots.items()) if s <= shown]
+    chronological = age_years(birth, shown) if birth else None
+    value = aged(shown, current)
     next_update = latest + timedelta(days=7)
     return {
-        'is_mock': is_mock, 'version': VERSION, 'state': current['state'], 'as_of': latest.isoformat(),
+        'is_mock': is_mock, 'version': VERSION, 'state': current['state'], 'as_of': shown.isoformat(),
+        'latest': latest.isoformat(),
         'window': current['window'], 'needs_birth_date': birth is None,
         'chronological_age': chronological, 'health_age': value, 'delta_years': current['delta_years'],
         'valid_weeks': current['valid_weeks'], 'required_weeks': current['required_weeks'],
@@ -301,7 +305,7 @@ def present(snapshots: dict[date, dict], latest: date, today: date, birth: Optio
                          if h['delta_years'] is not None]), 'label': 'Ojas estimate'},
         'history': history,
         'next_update': next_update.isoformat(), 'next_update_in_days': (next_update - today).days,
-        'finalized': latest in finalized if finalized is not None else False,
+        'finalized': shown in finalized if finalized is not None else False,
         'notes': ('Estimate, not a medical assessment. Health Age follows Google\'s Coachable Health Age method '
                   '(research preprint) with Fitbit inputs; the pace of aging is an Ojas estimate, not part of '
                   'that method.'),
@@ -336,12 +340,12 @@ def demo_days(start: date, end: date) -> dict[date, DayInput]:
     return out
 
 
-def demo_response(today: date, age: Optional[float]) -> dict:
+def demo_response(today: date, age: Optional[float], week: Optional[date] = None) -> dict:
     latest = last_sunday(today)
     sundays = history_sundays(latest)
     days = demo_days(window(sundays[0])[0], latest - timedelta(days=1))
     snapshots = evaluate_range(days, sundays)
     years_old = DEMO_AGE if age is None else age
     birth = latest - timedelta(days=round(years_old * DAYS_PER_YEAR) + 120)
-    return present(snapshots, latest, today, birth, is_mock=True)
+    return present(snapshots, latest, today, birth, is_mock=True, shown=week)
 

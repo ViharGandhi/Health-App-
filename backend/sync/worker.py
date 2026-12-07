@@ -79,14 +79,16 @@ class Worker:
 
     `source.pull(db, user_id) -> {'changed': bool}`; optional `source.pull_heart_rate(db, user_id)`.
     `recompute(db, user_id, changed)`. `lock(user_id, fn) -> bool` runs `fn(db)` holding the user's lock, False
-    (fn not run) when another process holds it.
+    (fn not run) when another process holds it. Optional `after(user_id, changed)` runs once the lock (and its
+    connection) is released, still inside the user's run; it must not raise.
     """
 
     def __init__(self, name: str, source, recompute: Callable, users: Callable[[], list[int]],
                  lock: Callable[[int, Callable], bool] = _no_lock, interval_ms: float = INTERVAL_MS,
                  clock: Callable[[], float] = _now_ms, log_: logging.Logger = log,
-                 stop_event: Optional[threading.Event] = None):
+                 stop_event: Optional[threading.Event] = None, after: Optional[Callable[[int, bool], None]] = None):
         self.name, self.source, self.recompute, self.users, self.lock = name, source, recompute, users, lock
+        self.after = after
         self.interval_ms, self.clock, self.log = interval_ms, clock, log_
         self._states: dict[int, UserState] = {}
         self._mutex = threading.RLock()
@@ -125,6 +127,8 @@ class Worker:
                 s.last_error = None
                 if pulled['changed']:
                     s.last_changed_at = s.last_success_at
+                if self.after is not None:
+                    self.after(user_id, pulled['changed'])
         except Exception as err:  # noqa: BLE001 - a failed run never stops the loop
             s.last_error = _safe(err)
             self.log.error(f'[worker] user {user_id} run failed: {s.last_error}')
@@ -295,8 +299,14 @@ class _AppSource:
 
     def pull(self, db, user_id: int) -> dict:
         import httpx
-        with httpx.Client() as http:  # one connection pool per run, closed after it
-            return self._source(db, user_id, http).pull(db, user_id)
+        try:
+            with httpx.Client() as http:  # one connection pool per run, closed after it
+                return self._source(db, user_id, http).pull(db, user_id)
+        except GoogleError as err:
+            if err.code in ('auth_revoked', 'invalid_grant'):  # pulse notifySyncProblem (Phase 6 web push)
+                import feature_jobs
+                feature_jobs.notify_sync_problem(db, user_id)
+            raise
 
     def pull_heart_rate(self, db, user_id: int) -> None:
         import httpx
@@ -315,6 +325,13 @@ def _recompute(db, user_id: int, changed: bool) -> None:
         from strain_days import forget_recent
         forget_recent(user_id)
         pulse_days.forget_recent(user_id)
+
+
+def _after_run(user_id: int, changed: bool) -> None:
+    """Phase 6 (feature_jobs.py): outcomes and reports, then the day's notifications. Runs after the user's lock is
+    released so it never holds a second pooled connection; never raises."""
+    import feature_jobs
+    feature_jobs.after_run(user_id, changed)
 
 
 def _pooled_lock(user_id: int, fn: Callable) -> bool:
@@ -349,7 +366,7 @@ def start_worker() -> Optional[Worker]:
         migrate.apply(database_url())
         stop = threading.Event()  # set by stop(): a pull in progress ends at its next Google request
         _worker = Worker('google', _AppSource(google_config(), stop), _recompute, _grantees, lock=_pooled_lock,
-                         stop_event=stop)
+                         stop_event=stop, after=_after_run)
         _worker.start()
         return _worker
 

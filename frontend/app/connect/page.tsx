@@ -13,6 +13,7 @@ import { lastSyncedAt } from '@/lib/syncStatus';
 import type { AuthStatus } from '@/lib/types';
 import { parseSeedForm, SEED_FIELDS, type BaselineSeed, type SeedMetric } from '@/lib/baselineSeed';
 import styles from './page.module.css';
+import { BodyProfileCard, NotificationsCard } from './FeatureSettings';
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -295,6 +296,8 @@ export default function ConnectPage() {
         {maxHrError && <p className={styles.error} role="alert">{maxHrError}</p>}
       </div>
       {status?.connected && <BaselineSeedCard />}
+      {status?.connected && <BodyProfileCard />}
+      {status?.connected && <NotificationsCard />}
       <div className={`card ${styles.setupCard}`}>
         <p className="section-title" style={{ marginBottom: 10 }}>Install on iPhone</p>
         <p className={styles.setupText}>Open the deployed Ojas site in Safari, tap Share, then Add to Home Screen. A secure HTTPS address is required outside local development. Device readings still need Google Health access.</p>

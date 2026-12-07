@@ -20,6 +20,10 @@ EXPECTED_TABLES = {
     'pulse_days', 'pulse_day_minutes',
     # 0005_health_age_and_seed
     'health_age_weeks',
+    # 0006_outcomes_journal_reports
+    'outcome_days', 'journal_entries', 'journal_impacts', 'reports',
+    # 0007_body_profile_and_push
+    'user_body_profile', 'push_subscriptions', 'push_log',
 }
 
 
@@ -106,6 +110,18 @@ def test_health_age_week_checks(pg):
     assert not rejected(pg, sql, (user, '2026-12-06', 'ready', 6, -1.5))
 
 
+def test_phase6_checks(pg):
+    user = new_user(pg)
+    assert rejected(pg, "INSERT INTO outcome_days (user_id, day, strain, params) VALUES (%s, '2026-12-01', 22, '{}')", (user,))
+    assert rejected(pg, "INSERT INTO journal_entries (user_id, day, tag, value) VALUES (%s, '2026-12-01', 'Bad Tag', 1)", (user,))
+    assert rejected(pg, "INSERT INTO journal_entries (user_id, day, tag, value) VALUES (%s, '2026-12-01', 'alcohol', 2)", (user,))
+    assert rejected(pg, "INSERT INTO reports (user_id, period, kind, data, params) VALUES (%s, '2026-10', 'week', '{}', '{}')", (user,))
+    assert rejected(pg, "INSERT INTO user_body_profile (user_id, sex) VALUES (%s, 'other')", (user,))
+    assert rejected(pg, "INSERT INTO user_body_profile (user_id, weight_kg) VALUES (%s, 10)", (user,))
+    assert rejected(pg, "INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth) VALUES (%s, 'http://x', 'k', 'a')", (user,))
+    assert rejected(pg, "INSERT INTO push_log (user_id, kind, day) VALUES (%s, 'spam', '2026-12-01')", (user,))
+
+
 def test_manual_baselines_are_entered_once_per_metric(pg):
     user = new_user(pg)
     sql = "INSERT INTO baselines (user_id, metric, low, high, source) VALUES (%s, %s, 40, 60, %s)"
@@ -168,6 +184,16 @@ def insert_everything(pg, user):
         # 0005_health_age_and_seed
         "INSERT INTO health_age_weeks (user_id, week, state, valid_weeks, result, params) "
         "VALUES (%(u)s, '2026-12-06', 'building', 4, '{}', '{}')",
+        # 0006_outcomes_journal_reports
+        "INSERT INTO outcome_days (user_id, day, recovery, params) VALUES (%(u)s, '2026-12-01', 50, '{}')",
+        "INSERT INTO journal_entries (user_id, day, tag, value) VALUES (%(u)s, '2026-12-01', 'alcohol', 1)",
+        "INSERT INTO journal_impacts (user_id, as_of, input_key, impacts) VALUES (%(u)s, '2026-12-01', 'k', '[]')",
+        "INSERT INTO reports (user_id, period, kind, data, params) VALUES (%(u)s, '2026-W48', 'week', '{}', '{}')",
+        # 0007_body_profile_and_push
+        "INSERT INTO user_body_profile (user_id, sex, weight_kg) VALUES (%(u)s, 'female', 60)",
+        "INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth) "
+        "VALUES (%(u)s, 'https://fcm.googleapis.com/fcm/send/' || %(u)s, 'k', 'a')",
+        "INSERT INTO push_log (user_id, kind, day) VALUES (%(u)s, 'recovery', '2026-12-01')",
     ]
     for statement in statements:
         pg.execute(statement, {'u': user})

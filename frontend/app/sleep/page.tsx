@@ -23,6 +23,7 @@ import type { SleepAnalytics, SleepConsistencyScore, SleepData, SleepStressHisto
 import styles from './page.module.css';
 import SleepHeartRateChart from './SleepHeartRateChart';
 import SleepAnalyticsCards from '@/components/SleepAnalyticsCards';
+import SleepPlannerCard from '@/components/SleepPlannerCard';
 import { sleepStressStatus } from '@/lib/sleepStressStatus';
 
 // Segment bar helper: 3 pills (Poor, Sufficient, Optimal)
@@ -513,6 +514,7 @@ export default function SleepPage() {
         </section>
 
         {latestStress && sleepStressPct === null && <p className={styles.stageRangeNote}>{sleepStressStatus(latestStress)}</p>}
+        <SleepPlannerCard revision={sleepRevision} />
         {analytics && <SleepAnalyticsCards analytics={analytics} stress={latestStress} stressError={stressError} />}
         {analyticsError && <p role="alert" className={styles.stageRangeNote}>Additional sleep analytics unavailable. Reload to retry.</p>}
       </div>

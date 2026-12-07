@@ -22,6 +22,7 @@ import health_age as ha
 READY_LAG_S = 12 * 3600
 REQUIRED_JOBS = ('steps-daily', 'sleep', 'daily-resting-heart-rate')
 AZM_JOBS = ('active-zone-minutes', 'time-in-heart-rate-zone')
+LB_PER_KG = 2.20462
 
 
 def now() -> datetime:
@@ -98,6 +99,53 @@ def finalize(conn, user_id: int, snapshots: dict[date, dict], params: dict) -> N
                  json.dumps(snap, allow_nan=False), json.dumps(params)))
 
 
+def read_vo2(conn, user_id: int, start: date, end: date) -> dict[date, float]:
+    """Fitbit's daily VO2 max estimate (daily_metrics.vo2max_daily) by day."""
+    return {d: float(v) for d, v in conn.execute(
+        'SELECT day, vo2max_daily FROM daily_metrics WHERE user_id = %s AND day >= %s AND day <= %s '
+        'AND vo2max_daily IS NOT NULL', (user_id, start, end)).fetchall()}
+
+
+def evaluate_weeks(conn, user_id: int, days: dict[date, ha.DayInput], sundays: list[date],
+                   today: date) -> tuple[dict[date, dict], dict]:
+    """ha.evaluate for each Sunday, with the optional VO2 max domain (Phase 6) when the body profile has sex and
+    weight and the profile a birth date: the window's mean Fitbit daily VO2 max estimate (a Fitbit estimate, not the
+    paper's measured run VO2 max), the age on that Sunday, and the weight in lb. Returns the snapshots and the VO2
+    inputs for the finalized rows' params."""
+    import user_profile
+    body = user_profile.body(conn, user_id)
+    born = birth_date(conn, user_id, today)
+    if body['sex'] is None or body['weight_kg'] is None or born is None:
+        out = ha.evaluate_range(days, sundays)
+        if born is None and body['sex'] is not None and body['weight_kg'] is not None:
+            for snap in out.values():
+                for domain in snap['domains']:
+                    if domain['key'] == 'vo2':
+                        domain['note'] = 'Not included: needs your date of birth'
+        return out, {}
+    female, weight_lb = body['sex'] == 'female', body['weight_kg'] * LB_PER_KG
+    vo2 = read_vo2(conn, user_id, ha.window(sundays[0])[0], ha.window(sundays[-1])[1])
+    out = {}
+    for sunday in sundays:
+        start, end = ha.window(sunday)
+        values = [v for d, v in sorted(vo2.items()) if start <= d <= end]
+        mean_vo2 = None
+        if values:
+            total = 0.0
+            for v in values:
+                total += v
+            mean_vo2 = total / len(values)
+        snap = ha.evaluate(days, sunday, vo2=None if mean_vo2 is None else (mean_vo2, female, weight_lb),
+                           age=user_profile.age_on(born, sunday))
+        if mean_vo2 is None:
+            for domain in snap['domains']:
+                if domain['key'] == 'vo2':
+                    domain['note'] = 'Not included: no Fitbit VO2 max estimate in the window'
+        out[sunday] = snap
+    return out, {'vo2': {'source': 'fitbit_daily_estimate', 'sex': body['sex'], 'weight_kg': body['weight_kg'],
+                         'birth_date': born.isoformat()}}
+
+
 def load(conn, user_id: int, now: datetime) -> tuple[dict[date, dict], date, date, set]:
     """(snapshots of the 26 Sundays, latest Sunday, today, finalized Sundays) in the user's stored zone."""
     zone_name = stored_zone(conn, user_id)
@@ -110,13 +158,13 @@ def load(conn, user_id: int, now: datetime) -> tuple[dict[date, dict], date, dat
     missing = [s for s in sundays if s not in snapshots]
     if missing:
         days = read_days(conn, user_id, ha.window(missing[0])[0], ha.window(missing[-1])[1])
-        computed = ha.evaluate_range(days, missing)
+        computed, vo2_params = evaluate_weeks(conn, user_id, days, missing, today)
         through = synced_through(conn, user_id)
         ready = {} if through is None else {
             s: snap for s, snap in computed.items()
             if datetime.combine(s, datetime.min.time(), tzinfo=tz).timestamp() + READY_LAG_S <= min(through, now.timestamp())}
         if ready:
-            finalize(conn, user_id, ready, {'version': ha.VERSION, 'time_zone': zone_name})
+            finalize(conn, user_id, ready, {'version': ha.VERSION, 'time_zone': zone_name, **vo2_params})
             finalized |= set(ready)
         snapshots.update(computed)
     return snapshots, latest, today, finalized
@@ -128,6 +176,7 @@ def birth_date(conn, user_id: int, today: date) -> Optional[date]:
     return date.fromisoformat(profile['birth_date']) if profile and profile.get('birth_date') else None
 
 
-def response(conn, user_id: int, now: datetime) -> dict:
+def response(conn, user_id: int, now: datetime, week: Optional[date] = None) -> dict:
     snapshots, latest, today, finalized = load(conn, user_id, now)
-    return ha.present(snapshots, latest, today, birth_date(conn, user_id, today), is_mock=False, finalized=finalized)
+    return ha.present(snapshots, latest, today, birth_date(conn, user_id, today), is_mock=False, finalized=finalized,
+                      shown=week)

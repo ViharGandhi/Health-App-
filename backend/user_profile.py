@@ -56,3 +56,24 @@ def save_profile(conn, user: int, effective, *, birth_date=None, age_years=None,
             'VALUES (%s, %s, %s, %s, %s, %s) RETURNING profile_version_id', (user, effective, *values)).fetchone()[0]
         conn.execute('UPDATE users SET time_zone = %s WHERE user_id = %s', (timezone_name, user))
     return version
+
+
+# --- Optional body profile (user_body_profile, 0007) ----------------------------------------------------------
+# Sex and weight for the fitness level and Health Age's VO2 max domain. Deliberately not user_profile_versions.sex,
+# which Strain reads for its sex coefficients: setting these never changes Strain.
+
+def body(conn, user: int) -> dict:
+    row = conn.execute('SELECT sex, weight_kg FROM user_body_profile WHERE user_id = %s', (user,)).fetchone()
+    return {'sex': row[0] if row else None, 'weight_kg': float(row[1]) if row and row[1] is not None else None}
+
+
+def save_body(conn, user: int, sex: Optional[str], weight_kg: Optional[float]) -> dict:
+    """Replaces both values (None clears one). ValueError outside female/male or 25-400 kg."""
+    if sex not in (None, 'female', 'male'):
+        raise ValueError('Sex must be female or male')
+    if weight_kg is not None and not 25 <= weight_kg <= 400:
+        raise ValueError('Weight must be between 25 and 400 kg')
+    conn.execute('INSERT INTO user_body_profile (user_id, sex, weight_kg) VALUES (%s, %s, %s) ON CONFLICT (user_id) '
+                 'DO UPDATE SET sex = excluded.sex, weight_kg = excluded.weight_kg, updated_at = now()',
+                 (user, sex, weight_kg))
+    return body(conn, user)

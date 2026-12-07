@@ -55,12 +55,17 @@ scale shows a neutral "building" marker. Shown on a −1.0x … 3.0x scale and c
 
 ## API
 
-`GET /api/health-age?demo=false` →
-`{is_mock, state: ready|building, as_of, window, needs_birth_date, chronological_age, health_age, delta_years,
+`GET /api/health-age?demo=false[&week=YYYY-MM-DD]` →
+`{is_mock, state: ready|building, as_of, latest, window, needs_birth_date, chronological_age, health_age, delta_years,
 valid_weeks, required_weeks, missing, ready_estimate, contributors: [{key, label, unit, core, included, value,
 weight, ln_hr, years, note, source}], pace: {state, value, raw, snapshots, required, label}, history: [26 ×
 {date, state, valid_weeks, delta_years, health_age, chronological_age}], next_update, next_update_in_days,
 finalized, notes}`.
+
+`week` (the screen's week switcher) picks one of the 26 loaded Sundays instead of the latest; any other date falls
+back to the latest (a malformed one is a 422). `as_of` is the Sunday shown and `latest` the latest Sunday; the
+history and the pace stop at the Sunday shown, so an earlier week has a shorter history and its pace can be
+`building`. `next_update` stays the coming Sunday. Nothing is computed or stored beyond the usual 26 Sundays.
 
 Demo (`demo=true`, or signed out): a calendar-seeded synthetic athlete through the same calculation; nothing is
 read from or written to Postgres. Age from `X-User-Age`, else 35.

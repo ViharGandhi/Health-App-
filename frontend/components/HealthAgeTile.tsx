@@ -3,7 +3,8 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { api } from '@/lib/api';
-import { deltaColor, type HealthAgeData } from '@/lib/healthAge';
+import { deltaColor, orbTone, type HealthAgeData } from '@/lib/healthAge';
+import HealthAgeOrb from './HealthAgeOrb';
 import styles from './HomeDashboard.module.css';
 
 /** The Home "My Dashboard" Health Age row: the latest Sunday's value, linking to /health-age. A failed load shows a
@@ -24,8 +25,7 @@ export default function HealthAgeTile({ demo }: { demo: boolean }) {
         : 'Set birth date';
   const delta = value != null ? data?.delta_years ?? null : null;
   return <Link className={styles.row} href={demo ? '/health-age?demo=true' : '/health-age'}>
-    <span className={styles.icon}><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
-      <circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="4.5" strokeOpacity=".6" /><path d="M12 3v2.2M21 12h-2.2M12 21v-2.2M3 12h2.2" /></svg></span>
+    <span className={styles.icon}><HealthAgeOrb size={22} tone={orbTone(value != null, delta)} dim={value == null} still /></span>
     <span className={styles.name}>HEALTH AGE</span>
     <span className={styles.values}><strong>{value != null ? value.toFixed(1) : '—'}</strong><small>{detail}</small></span>
     <span className={styles.arrow} style={{ color: deltaColor(delta) }}>{delta == null ? '' : Math.abs(delta) < .05 ? '•' : delta < 0 ? '▼' : '▲'}</span>

@@ -9,6 +9,8 @@ import RecoveryMetricIcon from '@/components/RecoveryMetricIcon';
 import RecoveryTrendChart from '@/components/RecoveryTrendChart';
 import { RecoveryInfo } from '@/components/RecoveryGuide';
 import MorningCheckin from '@/components/MorningCheckin';
+import BehaviorInsights from './BehaviorInsights';
+import RecoveryForecastCard from './RecoveryForecastCard';
 import styles from './page.module.css';
 
 export default function RecoveryPage() {
@@ -55,9 +57,8 @@ export default function RecoveryPage() {
         {current?.illness_flag && <p className={styles.note}>Raised skin temperature (or temperature and breathing rate together) capped this estimate.</p>}
         <Link href="/recovery/recovery">EXPLORE YOUR RECOVERY INSIGHTS →</Link>
       </section>
-      <section className={styles.behavior}><div className={styles.cardHeader}><span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#9CA5AD" strokeWidth="1.5"><circle cx="12" cy="10" r="5" /><path d="M9 16h6M10 20h4M12 1V0M3 5l-2-1m20 1 2-1M3 12H0m21 0h3" /></svg>BEHAVIOR INSIGHTS</span><span aria-label="Unavailable">›</span></div>
-        <p>Behavior insights aren&apos;t available yet. Recorded vitals alone cannot identify which behavior caused a change in Recovery.</p><div className={styles.chips}><span>No behavior history</span><span>No causal analysis</span></div>
-      </section>
+      {(!day || day === localDay()) && <RecoveryForecastCard demo={data.is_mock} />}
+      <BehaviorInsights demo={data.is_mock} />
       <h2 className={styles.weeklyTitle}>Weekly Trends</h2><div className={styles.trendCards}>
         {recoveryMetrics.map(item => <section className={styles.trendCard} key={item.metric}><Link href={`/recovery/${item.slug}`} className={styles.cardHeader} style={{ color: 'inherit', textDecoration: 'none' }}><span>{item.title}</span><svg width="9" height="15" viewBox="0 0 9 15" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="m2 2 5 5.5-5 5.5" /></svg></Link>
           <RecoveryTrendChart data={data} metric={item.metric} embedded />

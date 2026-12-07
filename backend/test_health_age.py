@@ -166,3 +166,19 @@ def test_demo_is_synthetic_and_ready():
     assert out['chronological_age'] == pytest.approx(40.3, abs=0.05)
     assert out['pace']['state'] == 'ready'
     assert ha.demo_response(date(2026, 12, 7), 40) == out  # calendar-seeded
+
+
+def test_present_shows_an_earlier_loaded_sunday_for_the_week_switcher():
+    latest = ha.demo_response(date(2026, 12, 7), 40)
+    earlier = date.fromisoformat(latest['history'][-3]['date'])
+    out = ha.demo_response(date(2026, 12, 7), 40, earlier)
+    assert out['as_of'] == earlier.isoformat() and out['latest'] == latest['as_of'] == latest['latest']
+    assert out['history'] == latest['history'][:-2]  # the Sundays up to the one shown
+    assert out['health_age'] == latest['history'][-3]['health_age']
+    assert out['next_update'] == latest['next_update']  # the next update is still the coming Sunday
+    # Pace over the Sundays up to the one shown.
+    points = [(date.fromisoformat(h['date']), h['delta_years']) for h in out['history'] if h['delta_years'] is not None]
+    assert out['pace']['value'] == ha.pace(points)['value']
+    # A day that is not one of the loaded Sundays, or one after the latest, falls back to the latest.
+    assert ha.demo_response(date(2026, 12, 7), 40, earlier + timedelta(days=1)) == latest
+    assert ha.demo_response(date(2026, 12, 7), 40, date(2027, 1, 3)) == latest

@@ -144,6 +144,12 @@ def test_endpoint_building_state_reports_weeks_and_ready_date(pg, app_client):
     assert body['as_of'] == '2026-12-06' and body['next_update_in_days'] == 6
     assert body['needs_birth_date'] and len(body['history']) == 26
     assert body['pace']['state'] == 'building' and body['pace']['label'] == 'Ojas estimate'
+    # The week switcher: an earlier loaded Sunday, its history ending there; the next update is unchanged.
+    earlier = client.get('/api/health-age', params={'week': '2026-11-29'}, headers=HEADERS).json()
+    assert earlier['as_of'] == '2026-11-29' and earlier['latest'] == '2026-12-06'
+    assert earlier['valid_weeks'] == 3 and earlier['history'][-1]['date'] == '2026-11-29' and len(earlier['history']) == 25
+    assert earlier['next_update'] == body['next_update']
+    assert client.get('/api/health-age', params={'week': 'nope'}, headers=HEADERS).status_code == 422
 
 
 def test_endpoint_value_with_birth_date(pg, app_client):
@@ -166,3 +172,5 @@ def test_demo_never_reads_postgres():
         body = client.get('/api/health-age', params={'demo': 'true'}, headers={**HEADERS, 'x-user-age': '30'}).json()
         assert body['is_mock'] and body['state'] == 'ready' and body['chronological_age'] == pytest.approx(30.3, abs=.05)
         assert client.get('/api/health-age', headers=HEADERS).json()['is_mock']  # signed out: demo too
+        week = client.get('/api/health-age', params={'demo': 'true', 'week': '2026-11-22'}, headers=HEADERS).json()
+        assert week['as_of'] == '2026-11-22' and week['latest'] == '2026-12-06'

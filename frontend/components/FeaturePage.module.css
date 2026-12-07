@@ -1,0 +1,28 @@
+/* The Phase 6 detail screens (Energy Bank, Journal, Reports) share the Recovery screen's visual language. */
+.page { min-height: 100dvh; background: linear-gradient(180deg, #29363E 0%, #172127 650px, #101418 1300px); color: #FFF; }
+.container { max-width: 440px; margin: auto; padding: 14px 16px 110px; }
+.header { position: sticky; top: 0; z-index: 6; display: flex; align-items: center; justify-content: space-between; padding: 7px 0 17px; background: #29363E; }
+.header h1, .header > span { font: 800 12px var(--font-body); letter-spacing: .12em; }
+.header a, .header button { width: 30px; min-height: 30px; display: flex; align-items: center; justify-content: center; color: #FFF; background: none; border: 0; cursor: pointer; text-decoration: none; font-size: 22px; }
+.header button:disabled { color: #5C646D; cursor: default; }
+.hero { display: flex; flex-direction: column; align-items: center; padding: 10px 0 20px; }
+.eyebrow { color: #A2ABB3; font: 700 9px var(--font-body); letter-spacing: .1em; text-transform: uppercase; }
+.big { display: flex; align-items: baseline; font: 800 72px/1 var(--font-display); font-variant-numeric: tabular-nums; margin: 8px 0 6px; }
+.big small { font-size: 20px; margin-left: 6px; color: #A0A8B0; }
+.caption { font-size: 11px; color: #D0D6DB; text-align: center; line-height: 1.6; }
+.card { padding: 18px 16px; background: #2B2E34; border-radius: 13px; margin-bottom: 18px; }
+.cardHeader { display: flex; justify-content: space-between; align-items: center; gap: 10px; font: 800 11px var(--font-body); letter-spacing: .09em; margin-bottom: 12px; }
+.row { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 44px; border-bottom: 1px solid #FFFFFF17; font: 700 11px var(--font-body); color: #D0D6DB; }
+.row:last-child { border-bottom: 0; }
+.row strong { font: 700 18px var(--font-display); color: #FFF; white-space: nowrap; }
+.row small { display: block; font: 500 10px var(--font-body); color: #98A3AC; margin-top: 2px; }
+.chart { display: block; width: 100%; height: auto; overflow: visible; font-family: var(--font-display); }
+.axis { font: 600 10px var(--font-display); fill: #929BA3; }
+.note { margin-top: 12px; color: #98A3AC; font-size: 10px; line-height: 1.6; }
+.notice { padding: 50px 20px; text-align: center; color: #A7B1BA; font-size: 12px; line-height: 1.6; }
+.demo { font-size: 9px; color: #9BA4AF; text-align: center; letter-spacing: .1em; margin-bottom: 14px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.chips span { font-size: 10px; color: #9FA8B0; background: #FFFFFF09; padding: 7px 9px; border-radius: 7px; }
+.link { color: #8498E1; font: 800 10px var(--font-body); letter-spacing: .07em; text-decoration: none; }
+a.card { display: block; color: inherit; text-decoration: none; }
+a.card:focus-visible, .link:focus-visible { outline: 2px solid #3299DD; outline-offset: 3px; }

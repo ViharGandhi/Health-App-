@@ -181,8 +181,9 @@ export const api = {
 
   getTrainingLoad: (demo = false) => apiFetch<TrainingLoad>(`/api/training-load?demo=${demo}`),
 
-  /** Weekly Health Age (Sunday snapshots). Signed out or demo: synthetic. */
-  getHealthAge: (demo = false) => apiFetch<import('./healthAge').HealthAgeData>(`/api/health-age?demo=${demo}`),
+  /** Weekly Health Age (Sunday snapshots). Signed out or demo: synthetic. `week`: an earlier loaded Sunday. */
+  getHealthAge: (demo = false, week?: string) =>
+    apiFetch<import('./healthAge').HealthAgeData>(`/api/health-age?demo=${demo}${week ? `&week=${week}` : ''}`),
 
   /** The one-time Fitbit baseline seed; read-only once saved. */
   getBaselineSeed: () => inputFetch<import('./baselineSeed').BaselineSeed>('GET', '/api/baseline-seed'),
@@ -225,3 +226,6 @@ export const api = {
     accountFingerprint = undefined;
   },
 };
+
+// Phase 6 features (lib/features.ts) reuse the same request helpers.
+export { apiFetch as readApi, inputFetch as inputApi };

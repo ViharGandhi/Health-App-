@@ -145,6 +145,9 @@ app.add_middleware(
 # Mount auth router
 app.include_router(auth_router)
 app.include_router(sync_router)
+from routers import ROUTERS as _phase6_routers  # Phase 6 features (routers/)
+for _router in _phase6_routers:
+    app.include_router(_router)
 
 
 @app.middleware("http")
@@ -468,17 +471,18 @@ async def baseline_seed_save(body: BaselineSeedInput, request: Request, response
 
 
 @app.get('/api/health-age')
-async def health_age_endpoint(request: Request, response: Response, demo: bool = False):
+async def health_age_endpoint(request: Request, response: Response, demo: bool = False, week: Optional[date] = None):
     """Weekly Health Age (Google's Coachable Health Age, health_age.py): the latest Sunday's snapshot, 26 weeks of
-    history and the next update. Demo: synthetic inputs through the same calculation, nothing read or stored."""
+    history and the next update. `week`: one of those Sundays instead (the screen's week switcher); others fall back
+    to the latest. Demo: synthetic inputs through the same calculation, nothing read or stored."""
     token = None if demo else await _get_token(request, response)
     response.headers['Cache-Control'] = 'no-store'
     if not token:
         supplied = request.headers.get('x-user-age')
         age = int(supplied) if supplied and supplied.isdigit() and 18 <= int(supplied) <= 100 else None
-        return health_age.demo_response(datetime.now(_client_timezone(request)).date(), age)
+        return health_age.demo_response(datetime.now(_client_timezone(request)).date(), age, week)
     user = _health_client(token, request).user_id
-    return await pg_source.run(health_age_weeks.response, user, health_age_weeks.now())
+    return await pg_source.run(health_age_weeks.response, user, health_age_weeks.now(), week)
 
 
 async def _compute_real_strain(client: HealthReader, target_date: date, age: Optional[int] = None,
