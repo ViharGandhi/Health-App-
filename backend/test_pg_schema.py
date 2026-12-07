@@ -18,6 +18,8 @@ EXPECTED_TABLES = {
     'sleep_stage_sessions', 'sleep_stage_results', 'sleep_stress_results', 'sleep_stress_windows',
     # 0004_pulse_days
     'pulse_days', 'pulse_day_minutes',
+    # 0005_health_age_and_seed
+    'health_age_weeks',
 }
 
 
@@ -92,6 +94,29 @@ def test_other_checks(pg):
     assert rejected(pg, "INSERT INTO baselines (user_id, metric, low, high, source) VALUES (%s, 'hrv', 40, 50, 'fitbit')", (user,))
 
 
+def test_health_age_week_checks(pg):
+    user = new_user(pg)
+    sql = ('INSERT INTO health_age_weeks (user_id, week, state, valid_weeks, delta_years, result, params) '
+           "VALUES (%s, %s, %s, %s, %s, '{}', '{}')")
+    assert rejected(pg, sql, (user, '2026-12-07', 'building', 4, None))   # a Monday, not a Sunday
+    assert rejected(pg, sql, (user, '2026-12-06', 'ready', 6, None))      # ready needs Delta
+    assert rejected(pg, sql, (user, '2026-12-06', 'building', 4, 1.0))    # building has none
+    assert rejected(pg, sql, (user, '2026-12-06', 'done', 4, None))
+    assert rejected(pg, sql, (user, '2026-12-06', 'building', 14, None))
+    assert not rejected(pg, sql, (user, '2026-12-06', 'ready', 6, -1.5))
+
+
+def test_manual_baselines_are_entered_once_per_metric(pg):
+    user = new_user(pg)
+    sql = "INSERT INTO baselines (user_id, metric, low, high, source) VALUES (%s, %s, 40, 60, %s)"
+    pg.execute(sql, (user, 'hrv', 'manual'))
+    pg.execute(sql, (user, 'hrv', 'computed'))  # our own computed rows keep their history
+    pg.execute(sql, (user, 'hrv', 'computed'))
+    with pytest.raises(psycopg.errors.UniqueViolation):
+        with pg.transaction():
+            pg.execute(sql, (user, 'hrv', 'manual'))
+
+
 def test_sleep_rhr_is_write_once(pg):
     user = new_user(pg)
     sql = ('INSERT INTO sleep_rhr (user_id, day, sleep_id, method, payload, completed_at) '
@@ -140,6 +165,9 @@ def insert_everything(pg, user):
         "INSERT INTO pulse_days (user_id, day, hr_count, hr_minutes_am, hr_minutes_pm, stress, params) "
         "VALUES (%(u)s, '2026-12-01', 1, 1, 0, '{}', '{}')",
         "INSERT INTO pulse_day_minutes (user_id, day, hr, stress) VALUES (%(u)s, '2026-12-01', '{60}', '{NULL}')",
+        # 0005_health_age_and_seed
+        "INSERT INTO health_age_weeks (user_id, week, state, valid_weeks, result, params) "
+        "VALUES (%(u)s, '2026-12-06', 'building', 4, '{}', '{}')",
     ]
     for statement in statements:
         pg.execute(statement, {'u': user})

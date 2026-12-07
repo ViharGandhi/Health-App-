@@ -62,6 +62,9 @@ from sync.api import router as sync_router
 import pg_source
 import pulse_days
 import pulse_scoring
+import baseline_seed
+import health_age
+import health_age_weeks
 from pg_source import PostgresHealthClient
 from health_reader import HealthReader
 import user_profile
@@ -91,7 +94,7 @@ from models import (
     DashboardResponse, RecoveryResponse, SleepResponse, StrainResponse,
     SleepStages, SleepTrendResponse, SleepConsistencyScoreResponse,
     SleepStressHistoryResponse, HealthResponse, HealthHeartRateResponse,
-    EffortRatingInput, MorningCheckinInput, ProfileInput
+    EffortRatingInput, MorningCheckinInput, ProfileInput, BaselineSeedInput
 )
 
 
@@ -443,6 +446,41 @@ async def profile_save(body: ProfileInput, request: Request, response: Response)
     return await profile_endpoint(request, response)
 
 
+@app.get('/api/baseline-seed')
+async def baseline_seed_endpoint(request: Request, response: Response):
+    """The one-time Fitbit baseline seed: the saved ranges (read-only), their conversion and today's weight."""
+    user = await _input_owner(request, response)
+    return await pg_source.run(baseline_seed.describe, user, _client_day(request))
+
+
+@app.put('/api/baseline-seed')
+async def baseline_seed_save(body: BaselineSeedInput, request: Request, response: Response):
+    """Saves the seed once; afterwards it is locked (409) and only the user's own nights move the baseline."""
+    user = await _input_owner(request, response)
+    ranges = {metric: (pair['low'], pair['high']) for metric, pair in body.model_dump(exclude_none=True).items()}
+    try:
+        await pg_source.run(baseline_seed.save, user, ranges)
+    except baseline_seed.SeedLocked:
+        raise HTTPException(409, 'Your Fitbit baselines are already saved and cannot be changed')
+    except ValueError as error:
+        raise HTTPException(400, str(error))
+    return await pg_source.run(baseline_seed.describe, user, _client_day(request))
+
+
+@app.get('/api/health-age')
+async def health_age_endpoint(request: Request, response: Response, demo: bool = False):
+    """Weekly Health Age (Google's Coachable Health Age, health_age.py): the latest Sunday's snapshot, 26 weeks of
+    history and the next update. Demo: synthetic inputs through the same calculation, nothing read or stored."""
+    token = None if demo else await _get_token(request, response)
+    response.headers['Cache-Control'] = 'no-store'
+    if not token:
+        supplied = request.headers.get('x-user-age')
+        age = int(supplied) if supplied and supplied.isdigit() and 18 <= int(supplied) <= 100 else None
+        return health_age.demo_response(datetime.now(_client_timezone(request)).date(), age)
+    user = _health_client(token, request).user_id
+    return await pg_source.run(health_age_weeks.response, user, health_age_weeks.now())
+
+
 async def _compute_real_strain(client: HealthReader, target_date: date, age: Optional[int] = None,
                                *, samples=None, sessions=None) -> StrainResponse:
     start = target_date - timedelta(days=27)
@@ -656,15 +694,24 @@ async def _compute_connected_recovery(client: HealthReader, today: date,
         _recovery_sleep_need(client, today, age),
     )
     windows = await client.night_hrv_windows(today) if _is_postgres(client) else None
-    return await _recovery_response(client, today, history, sleep, need, age, windows)
+    return await _recovery_response(client, today, history, sleep, need, age, windows,
+                                    seed=await _baseline_seed(client))
+
+
+async def _baseline_seed(client):
+    """The connected user's one-time Fitbit baseline seed (baseline_seed.py), or None."""
+    if not _is_postgres(client):
+        return None
+    return await pg_source.run(baseline_seed.load, client.user_id)
 
 
 async def _recovery_response(client, today: date, history: dict, sleep: dict | None,
                              need: SleepNeedResult | None, age: Optional[int] = None,
-                             hrv_windows: Optional[int] = None) -> RecoveryResponse:
+                             hrv_windows: Optional[int] = None, *, seed=None) -> RecoveryResponse:
     sleep_min = (sleep["total_duration"] / 60
                  if sleep and sleep.get("sleep_duration_available") else None)
-    estimate = recovery_from_history(history, today, sleep_min, need.total_need_min if need else None, age, hrv_windows)
+    estimate = recovery_from_history(history, today, sleep_min, need.total_need_min if need else None, age, hrv_windows,
+                                     seed=seed)
     sleep_hours = round(sleep_min / 60, 2) if sleep_min is not None else None
     efficiency = (SleepEfficiencyCalculator.calculate_single_night(sleep["total_duration"], sleep["in_bed_duration"])
                   if sleep_min is not None else None)
@@ -679,6 +726,10 @@ async def _recovery_response(client, today: date, history: dict, sleep: dict | N
         reason += " Last night's HRV came from under 3 hours of readings, so your past week's HRV was used instead."
     if estimate.confidence == "low":
         reason += " Low confidence: under four weeks of reference, so treat the percentage as a rough guide."
+    seeded = len(seed.pseudo_days("hrv", today)) if seed is not None and "hrv" in seed.ranges else 0
+    if seeded and estimate.status == "ok":
+        reason += (f" Your reference also counts {seeded} nights from the ranges you entered from the Fitbit app,"
+                   " until your own nights fill it.")
     return response.model_copy(update={**asdict(estimate), "score": estimate.percent,
                                        'estimator': 'connected_recovery',
                                        "status_reason": reason,
@@ -787,7 +838,8 @@ async def recovery_analytics_endpoint(request: Request, response: Response,
         _sleep_screen_need(client, end, age),
     )
     night = next((record for record in records if record["date"] == end), None)
-    current = await _recovery_response(client, end, history, night, need, age)
+    seed = await _baseline_seed(client)
+    current = await _recovery_response(client, end, history, night, need, age, seed=seed)
     sleeps = []
     for record in records:
         performance = None
@@ -809,7 +861,8 @@ async def recovery_analytics_endpoint(request: Request, response: Response,
         sleeps.append({"date": record["date"].isoformat(), "performance": performance,
                        "asleep_minutes": record["total_duration"] / 60 if record["sleep_duration_available"] else None,
                        "bed_time": record["sleep_start_time"].isoformat(), "wake_time": record["sleep_end_time"].isoformat()})
-    return build_recovery_analytics(history, sleeps, end, timeframe, current.model_dump(), is_mock=False, age=age)
+    return build_recovery_analytics(history, sleeps, end, timeframe, current.model_dump(), is_mock=False, age=age,
+                                    seed=seed)
 
 
 @app.get("/api/sleep", response_model=SleepResponse)

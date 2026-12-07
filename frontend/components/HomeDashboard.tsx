@@ -8,6 +8,7 @@ import { dashboardValue } from '@/lib/activity';
 import type { HomeMetrics, StrainMetric } from '@/lib/types';
 import styles from './HomeDashboard.module.css';
 import StressMonitorCard from './StressMonitorCard';
+import HealthAgeTile from './HealthAgeTile';
 import type { StressData } from '@/lib/stress';
 
 export default function HomeDashboard({ data, onInfo, stress, stressError, stressHref }: { data: HomeMetrics; onInfo: (message: string) => void; stress: StressData | null; stressError: string | null; stressHref: string }) {
@@ -27,6 +28,7 @@ export default function HomeDashboard({ data, onInfo, stress, stressError, stres
     {rows.slice(0, 4).map(metric)}
     <StressMonitorCard data={stress} error={stressError} href={stressHref} />
     {rows.slice(4).map(metric)}
+    <HealthAgeTile demo={data.is_mock} />
     <p className={styles.note}>Smaller values: prior 30 days. Weekly time totals compare with complete prior weeks. {data.is_mock && 'All values in this tab are sample data.'}</p>
   </section>;
 }

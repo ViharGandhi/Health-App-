@@ -352,3 +352,16 @@ class MorningCheckinInput(BaseModel):
 class ProfileInput(BaseModel):
     """Date of birth; age (and the age-based max HR) is derived for each day."""
     birth_date: date_type
+
+
+class SeedRange(BaseModel):
+    """One personal range as the Fitbit app shows it."""
+    low: float = Field(allow_inf_nan=False)
+    high: float = Field(allow_inf_nan=False)
+
+
+class BaselineSeedInput(BaseModel):
+    """The Fitbit app's personal ranges, entered once (baseline_seed.py). At least one is required."""
+    hrv: Optional[SeedRange] = None
+    rhr: Optional[SeedRange] = None
+    respiratory_rate: Optional[SeedRange] = None

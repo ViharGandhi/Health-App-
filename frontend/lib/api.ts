@@ -181,6 +181,15 @@ export const api = {
 
   getTrainingLoad: (demo = false) => apiFetch<TrainingLoad>(`/api/training-load?demo=${demo}`),
 
+  /** Weekly Health Age (Sunday snapshots). Signed out or demo: synthetic. */
+  getHealthAge: (demo = false) => apiFetch<import('./healthAge').HealthAgeData>(`/api/health-age?demo=${demo}`),
+
+  /** The one-time Fitbit baseline seed; read-only once saved. */
+  getBaselineSeed: () => inputFetch<import('./baselineSeed').BaselineSeed>('GET', '/api/baseline-seed'),
+
+  saveBaselineSeed: (ranges: import('./baselineSeed').SeedRanges) =>
+    inputFetch<import('./baselineSeed').BaselineSeed>('PUT', '/api/baseline-seed', ranges),
+
   getProfile: () => inputFetch<{ birth_date: string | null; age: number | null }>('GET', '/api/profile'),
 
   saveProfile: (birthDate: string) => inputFetch<{ birth_date: string | null; age: number | null }>('PUT', '/api/profile', { birth_date: birthDate }),

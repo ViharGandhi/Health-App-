@@ -116,18 +116,21 @@ def calculate_recovery(
     if illness_flag:
         z = min(z, ILLNESS_Z_CAP)
     zone = "below_normal" if z < -ZONE_BAND else "above_normal" if z > ZONE_BAND else "normal"
-    if len(baseline) >= CONFIDENCE_HIGH_BASELINE and len(recent) >= 6 and z_rhr is not None and performance is not None:
-        confidence = "high"
-    elif len(baseline) >= CONFIDENCE_MED_BASELINE and len(recent) >= 5:
-        confidence = "medium"
-    else:
-        confidence = "low"
+    confidence = confidence_label(len(baseline), len(recent), z_rhr is not None, performance is not None)
     # Low confidence (under four weeks of reference) still shows a percent, labelled as such.
     percent = round(100 * 0.5 * (1 + erf(z / sqrt(2))))
     # Classify and rescale before rounding; rounded z must not move a zone boundary.
     return RecoveryEstimate("ok", round(z, 2), percent, zone, confidence,
                             {"z_hrv": z_hrv, "z_hrv_raw": z_hrv_raw, "z_rhr": z_rhr, "sleep_adj": sleep_adj},
                             context, **counts)
+
+
+def confidence_label(baseline_days: int, recent_nights: int, has_rhr: bool, has_sleep: bool) -> str:
+    if baseline_days >= CONFIDENCE_HIGH_BASELINE and recent_nights >= 6 and has_rhr and has_sleep:
+        return "high"
+    if baseline_days >= CONFIDENCE_MED_BASELINE and recent_nights >= 5:
+        return "medium"
+    return "low"
 
 
 def baseline_bounds(day: date) -> tuple[date, date]:
@@ -137,13 +140,27 @@ def baseline_bounds(day: date) -> tuple[date, date]:
 
 def recovery_from_history(history: dict[str, list[dict]], day: date,
                           sleep_min: float | None = None, need_min: float | None = None,
-                          age: int | None = None, today_hrv_windows: int | None = None) -> RecoveryEstimate:
+                          age: int | None = None, today_hrv_windows: int | None = None,
+                          seed=None) -> RecoveryEstimate:
     """Join reconciled local-date daily records without imputing or counting dates twice.
 
     The 180-minute exclusion applies to the supplied sleep modifier; daily RMSSD
     summaries have no duration/coverage field, so no historical coverage is inferred.
     Recent HRV uses the seven prior dates; today appears only in its 60% term.
+
+    `seed` (baseline_seed.BaselineSeed, optional) adds the Fitbit app's ranges as pseudo-nights on baseline-window
+    days before the user's first own reading. They can end "building_reference", but the reported reference counts
+    and the confidence label are those of the user's own nights. Without a seed nothing here changes.
     """
+    if seed is not None:
+        own = recovery_from_history(history, day, sleep_min, need_min, age, today_hrv_windows)
+        seeded = recovery_from_history(seed.augment(history, day), day, sleep_min, need_min, age, today_hrv_windows)
+        if seeded.status != "ok":
+            return own
+        return replace(seeded, baseline_days=own.baseline_days, rhr_baseline_days=own.rhr_baseline_days,
+                       confidence=confidence_label(own.baseline_days, own.recent_nights,
+                                                   seeded.components["z_rhr"] is not None,
+                                                   seeded.sleep_context["performance"] is not None))
     start, end = baseline_bounds(day)
     recent_start = day - timedelta(days=RECENT_WINDOW)
     points = {key: {date.fromisoformat(point["date"]): point for point in values}
