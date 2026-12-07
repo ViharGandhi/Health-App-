@@ -7,6 +7,8 @@ import pytest
 # The Postgres sync (its worker and the sign-in's grant copy) must never touch the real database from
 # tests. Set before backend/main.py loads backend/.env (load_dotenv does not override it).
 os.environ['SYNC_WORKER'] = '0'
+# Likewise the Postgres read path (DATA_BACKEND defaults to postgres): tests opt in with the ojas_test fixtures.
+os.environ['DATA_BACKEND'] = 'legacy'
 
 
 @pytest.fixture(autouse=True)

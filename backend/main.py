@@ -343,7 +343,41 @@ def _google_client(token: str, request: Request):
         if client.db_account['status'] != 'active':
             raise HTTPException(401, 'Google Health account is disconnected; reconnect')
         request.state.normalized_client = client
+    # Health data from Postgres (the sync worker's store) for an account with a Postgres grant; demo stays as is.
+    user = _postgres_user(request, identity) if token != 'demo' and identity else None
+    return _postgres_client(client, user) if user is not None else client
+
+
+def _postgres_user(request: Request, identity: str) -> Optional[int]:
+    """The Postgres user for this session under DATA_BACKEND=postgres (the default), else None (legacy reads)."""
+    if hasattr(request.state, 'postgres_user'):
+        return request.state.postgres_user
+    import pg_source
+    user = None
+    if pg_source.data_backend() == 'postgres' and pg_source.database_configured():
+        import psycopg
+        try:
+            user = pg_source.grant_user_id(identity)
+        except (psycopg.Error, OSError) as error:
+            logging.getLogger('uvicorn.error').error('Health database unavailable: %s', type(error).__name__)
+            raise HTTPException(503, 'The health database is unavailable. Please retry.') from error
+    request.state.postgres_user = user
+    return user
+
+
+def _postgres_client(legacy: GoogleHealthClient, user: int):
+    """PostgresHealthClient with the request's Strain profile. It keeps the legacy SQLite stores only for what is
+    not moved yet (profile, ratings, check-ins, awake heart rate, sleep stress and stage-range results)."""
+    from pg_source import PostgresHealthClient
+    client = PostgresHealthClient(user, account_key=legacy.account_key, store=getattr(legacy, 'store', None),
+                                  database=getattr(legacy, 'database', None), db_account=getattr(legacy, 'db_account', None))
+    for name in ('strain_timezone', 'strain_sex', 'strain_sex_defaulted', 'strain_hr_max'):
+        setattr(client, name, getattr(legacy, name))
     return client
+
+
+def _is_postgres(client) -> bool:
+    return getattr(client, 'backend', None) == 'postgres'
 
 
 def _cached_data_page(function):
@@ -359,6 +393,9 @@ def _cached_data_page(function):
         if not token:
             return await function(*args, **kwargs)
         client = _google_client(token, request)
+        if _is_postgres(client):
+            # Reads come straight from Postgres: no page snapshots, so "today" rolls over with the request's day.
+            return await function(*args, **kwargs)
         day, age = _client_day(request), _client_age(request)
         dynamic = await asyncio.to_thread(client.store.dynamic_status, client.account_key)
         daily_sleep = request.url.path.startswith(('/api/sleep', '/api/recovery'))
@@ -481,6 +518,9 @@ async def data_status(request: Request, response: Response):
     if not token:
         raise HTTPException(401, "Connect Google Health to view sync status")
     client = _google_client(token, request)
+    if _is_postgres(client):
+        from pg_source import sync_status
+        return await asyncio.to_thread(sync_status, client.user_id)
     if not client.store:
         return {"last_synced_at": None, "stored_ranges": 0}
     return await asyncio.to_thread(client.store.status, client.account_key)
@@ -493,6 +533,12 @@ async def refresh_data(request: Request, response: Response):
     if not token:
         raise HTTPException(401, "Connect Google Health to refresh data")
     client = _google_client(token, request)
+    if _is_postgres(client):
+        # Postgres is kept current by the sync worker: ask it for a run now and drop today's Strain.
+        from sync import worker
+        worker.request_sync(client.user_id, force=True)
+        client._invalidate_calculations()
+        return {"refresh_requested": True}
     if client.store:
         await asyncio.to_thread(client.store.expire_recent, client.account_key)
     from google_health_client import _point_cache
@@ -512,6 +558,11 @@ async def sync_data(request: Request, response: Response, session: str, force: b
     if not token:
         raise HTTPException(401, 'Connect Google Health to sync activities')
     client = _google_client(token, request)
+    if _is_postgres(client):
+        # The sync worker reads Google; a visit only asks it for a run (skipped under 5 minutes after the last).
+        from sync import worker
+        worker.request_sync(client.user_id, force=force)
+        return {'synced': False, 'data_updated': False, 'sleep_updated': False, 'cursor': None, 'completed': None}
     if client.store is None:
         raise HTTPException(401, 'Reconnect Google Health to establish your account identity')
     return await sync_dynamic(client, session, force, age=_client_age(request), config=STRAIN_CONFIG,
@@ -724,7 +775,9 @@ async def _compute_connected_recovery(client: GoogleHealthClient, today: date,
         _recovery_sleep_need(client, today, age),
     )
     windows = None
-    if getattr(client, 'database', None) is not None:
+    if _is_postgres(client):
+        windows = await client.night_hrv_windows(today)
+    elif getattr(client, 'database', None) is not None:
         from health_normalized_reads import night_hrv_windows
         windows = await asyncio.to_thread(night_hrv_windows, client.database, client.db_account['user_id'], today)
     return await _recovery_response(client, today, history, sleep, need, age, windows)
@@ -1264,7 +1317,13 @@ async def health_heart_rate_endpoint(request: Request, response: Response):
     samples = await client.get_intraday_heart_rate(today, preserve_offset=True)
     result = build_heart_rate_response(samples, today, False)
     store = getattr(client, 'store', None)
-    if store is not None:
+    if _is_postgres(client):
+        # The day's mean over every stored sample (heart_rate_retention keeps the same 30-230 bpm range).
+        valid = [bpm for _, bpm in samples if 30 <= bpm <= 230]
+        if valid:
+            result.daily_average_bpm = math.fsum(valid) / len(valid)
+            result.daily_sample_count = len(valid)
+    elif store is not None:
         summary = await asyncio.to_thread(store.intraday_summary, client.account_key, today)
         if summary:
             result.daily_average_bpm = summary['average_bpm']

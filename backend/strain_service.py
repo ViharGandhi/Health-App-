@@ -45,6 +45,9 @@ def _decode_day(value):
 
 async def load_strain_days(client, start, end, now, age, config=StrainConfig()):
     """Reuse durable daily results before loading any raw heart-rate history."""
+    if getattr(client, 'backend', None) == 'postgres':
+        from strain_days import load_strain_days as load_postgres
+        return await load_postgres(client, start, end, now, age, config)
     tz = getattr(client, 'strain_timezone', timezone.utc)
     sex = getattr(client, 'strain_sex', 'm')
     defaulted = getattr(client, 'strain_sex_defaulted', True)

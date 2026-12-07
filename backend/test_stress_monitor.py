@@ -142,6 +142,8 @@ def test_live_hr_model_and_unknown_hrv_coverage_gate(reference_days):
         assert sum(current['minutes'].values()) + current['unscored_minutes'] == current['elapsed_minutes']
 
 
+# Builds several weeks of demo stress windows; about 20 s alone, over 30 s under full-suite load.
+@pytest.mark.timeout(120)
 def test_endpoint_demo_and_input_validation():
     from fastapi.testclient import TestClient
     from main import app
