@@ -68,3 +68,24 @@ def pg(pg_url, monkeypatch):
         with conn.transaction(force_rollback=True):
             monkeypatch.setattr(pg_source, 'connection_provider', lambda: nullcontext(conn))
             yield conn
+
+
+@pytest.fixture
+def pulse_store_stub(monkeypatch):
+    """For tests whose fake (non-Postgres) clients reach the pulse features: no stored sleep, SRI, streak or stress
+    days, i.e. pulse's defaults (an 8.0 h need, no debt). The real path is tested in test_pulse_days.py."""
+    import pulse_days
+    import pulse_scoring
+
+    async def sleep_debt(client, day, age):
+        return pulse_scoring.sleep_debt([], day, age)
+
+    async def nothing(*args, **kwargs):
+        return {}
+
+    async def no_streak(*args, **kwargs):
+        return None
+    monkeypatch.setattr(pulse_days, 'sleep_debt', sleep_debt)
+    monkeypatch.setattr(pulse_days, 'sri_by_day', nothing)
+    monkeypatch.setattr(pulse_days, 'load', nothing)
+    monkeypatch.setattr(pulse_days, 'wear_streak', no_streak)

@@ -14,6 +14,9 @@ from strain import StrainConfig, calculate_strain, clean_samples, day_window, st
 from strain_service import calculate_days, demo_inputs, sleep_windows, _daily_cache
 from reader_testing import serve_reader
 
+# The fake clients here are not Postgres; pulse's stored features use their defaults.
+pytestmark = pytest.mark.usefixtures('pulse_store_stub')
+
 
 BASE = datetime(2026, 10, 5, 7, tzinfo=timezone.utc)
 WINDOW = {'start': BASE, 'end': BASE + timedelta(hours=15), 'source': 'sleep'}

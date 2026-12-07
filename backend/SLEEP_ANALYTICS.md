@@ -41,3 +41,11 @@ Live Fitbit Air verification remains pending device/API access.
 
 Verification: `python -m unittest backend.test_sleep_analytics backend.test_sleep_trends backend.test_sleep_heart_rate`
 with the project root and `backend` on `PYTHONPATH`.
+
+Sleep consistency (Phase 4 of the pulse migration): the nightly `consistency` value and
+`/api/sleep/consistency/score` show pulse's Sleep Regularity Index (Phillips et al. 2017) as
+max(0, SRI): minute-level asleep state (naps included) over the 7 days from local noon of day − 7,
+comparing each minute with the same minute 24 h later; a day's period counts only with ≥ 720 minutes
+of heart rate (afternoon of the day + morning of the next). Connected values are stored per finalized
+day in `pulse_days` (migration 0004); demo values come from the synthetic sleeps with every period
+covered. `drift_minutes` and `/api/sleep/consistency` (timing variability) are unchanged.

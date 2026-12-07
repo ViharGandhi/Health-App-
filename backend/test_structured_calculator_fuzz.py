@@ -14,7 +14,7 @@ from sleep_need import SleepNeedNight, calculate_sleep_need, strain_sleep_add, s
 from sleep_efficiency import SleepEfficiencyCalculator
 from sleep_stage_ranges import SleepNight, StageSegment, stage_stats, personal_ranges, score_stages, stats_to_dict, stats_from_dict
 from sleep_stress import prepare_night, score_night, build_baseline, summarize_nights
-from sleep_analytics import sleep_observations, build_sleep_analytics, timing_records, demo_sleep_need_inputs
+from sleep_analytics import sleep_observations, build_sleep_analytics, timing_records, demo_sleep_need_inputs, observation_sri
 from sleep_trends import build_sleep_trend, build_consistency_scores
 from health_trends import build_health_response, build_heart_rate_response
 from recovery_analytics import build_recovery_analytics, typical_ranges
@@ -88,7 +88,8 @@ def test_typed_calculation_chains_are_finite_bounded_and_repeatable(chain, hrv, 
         result = build_sleep_analytics(observations, DAY, 'W', True)
         finite_tree([build_sleep_trend(records, DAY - timedelta(days=6), DAY, 'W', 'efficiency', True),
                      build_sleep_trend(records, DAY - timedelta(days=6), DAY, 'W', 'consistency', True),
-                     build_consistency_scores(records, DAY, 'W', True), demo_sleep_need_inputs(observations, DAY).for_tonight(DAY)])
+                     build_consistency_scores(records, DAY, 'W', True, {date.fromisoformat(k): v for k, v in observation_sri(observations).items()}),
+                     demo_sleep_need_inputs(observations, DAY).for_tonight(DAY)])
     elif chain == 'health_analytics':
         history = {metric: [{'date': (DAY - timedelta(days=i)).isoformat(), 'value': value, 'method': 'WITH_SLEEP'}
                            for i in range(68)] for metric, value in [('hrv', hrv), ('rhr', hr)]}

@@ -311,8 +311,10 @@ def _recompute(db, user_id: int, changed: bool) -> None:
     with db.transaction():
         compact_hr(db, user_id, bucket_of(_time.time()) - RAW_HR_DAYS, user_time_zone(db, user_id))
     if changed:
+        import pulse_days
         from strain_days import forget_recent
         forget_recent(user_id)
+        pulse_days.forget_recent(user_id)
 
 
 def _pooled_lock(user_id: int, fn: Callable) -> bool:

@@ -10,8 +10,24 @@ from sleep_consistency import (
     SleepConsistencyCalculator, SleepNight, _drift_score, consistency_label, score_main_sleep,
 )
 from sleep_efficiency import SleepEfficiencyCalculator
+from sleep_analytics import observation_sri
 from sleep_trends import build_consistency_scores, build_sleep_trend, range_start
 from reader_testing import serve_reader
+import pytest
+
+# The fake clients here are not Postgres; pulse's stored features use their defaults.
+pytestmark = pytest.mark.usefixtures('pulse_store_stub')
+
+
+def records_sri(records):
+    """pulse's Sleep Regularity Index by wake date over the records' main sleeps, every period covered."""
+    observations = [{"date": r["date"].isoformat(), "bed_time": r["bed_time"].isoformat(),
+                     "wake_time": r["wake_time"].isoformat()} for r in records]
+    return {date.fromisoformat(day): value for day, value in observation_sri(observations).items()}
+
+
+def scores(records, end, timeframe, is_mock=False):
+    return build_consistency_scores(records, end, timeframe, is_mock, records_sri(records))
 
 
 def sleep_record(day, bedtime_minutes=0, wake_minutes=0, asleep=440, period=500):
@@ -38,9 +54,10 @@ class SleepTrendTests(unittest.TestCase):
                             and 390 <= row["time_in_bed_minutes"] <= 600
                             and row["time_asleep_minutes"] < row["time_in_bed_minutes"]
                             for row in records))
-        week = build_consistency_scores(records, end, "W", True)
-        scores = [point.score for point in week.points if point.score is not None]
-        self.assertGreater(max(scores) - min(scores), 20)
+        week = scores(records, end, "W", True)
+        values = [point.score for point in week.points if point.score is not None]
+        # The 7-day Sleep Regularity Index moves less from night to night than a per-night timing score.
+        self.assertGreater(max(values) - min(values), 2)
         for label, count in week.band_counts.items():
             self.assertEqual(count, sum(point.label == label for point in week.points))
 
@@ -88,20 +105,21 @@ class SleepTrendTests(unittest.TestCase):
         start = range_start(end, "Y")
         records = [sleep_record(end - timedelta(days=offset), bedtime_minutes=offset % 35)
                    for offset in range(375) if offset not in (0, 3, 40)]
-        weekly = build_consistency_scores(records, end, "W", False)
+        weekly = scores(records, end, "W")
         self.assertEqual(len(weekly.points), 7)
         self.assertIsNone(weekly.points[-1].score)
         self.assertIsNone(weekly.points[-1].drift_minutes)
+        # Every night with a main sleep has a Sleep Regularity Index (all periods covered here).
         self.assertEqual(weekly.scored_days, 5)
         self.assertIsNotNone(weekly.points[-2].drift_minutes)
         self.assertIsNotNone(weekly.change_percentage_points)
-        month = build_consistency_scores(records, end, "M", False)
+        month = scores(records, end, "M")
         self.assertEqual(len(month.points), 30)
         self.assertEqual(month.points[0].start_date, month.range_start)
         self.assertEqual(month.points[-1].end_date, end.isoformat())
         self.assertTrue(all(point.start_date == point.end_date for point in month.points))
         self.assertEqual(sum(point.scored_days for point in month.points), month.scored_days)
-        year = build_consistency_scores(records, end, "Y", False)
+        year = scores(records, end, "Y")
         self.assertEqual(len(year.points), 12)
         self.assertEqual(year.points[0].start_date, start.isoformat())
         self.assertEqual(year.points[-1].end_date, end.isoformat())
@@ -115,18 +133,19 @@ class SleepTrendTests(unittest.TestCase):
     def test_empty_buckets_remain_gaps_and_missing_comparison_is_null(self):
         end = date(2026, 10, 2)
         records = [sleep_record(end - timedelta(days=offset)) for offset in range(5)]
-        result = build_consistency_scores(records, end, "Y", False)
+        result = scores(records, end, "Y")
         self.assertTrue(all(point.score is None for point in result.points[:-1]))
         self.assertIsNone(result.previous_average_score)
         self.assertIsNone(result.change_percentage_points)
 
     def test_comparison_uses_previous_equivalent_week(self):
         end = date(2026, 10, 2)
+        # The previous week's nights and the seven before each (its SRI windows) keep the same schedule.
         records = [sleep_record(end - timedelta(days=offset),
                                 bedtime_minutes=100 if offset < 7 else 0,
                                 wake_minutes=100 if offset < 7 else 0)
-                   for offset in range(18)]
-        result = build_consistency_scores(records, end, "W", False)
+                   for offset in range(22)]
+        result = scores(records, end, "W")
         self.assertEqual(result.previous_average_score, 100.0)
         self.assertLess(result.average_score, 100.0)
         self.assertEqual(result.change_percentage_points,
@@ -134,7 +153,7 @@ class SleepTrendTests(unittest.TestCase):
 
     def test_rolling_month_buckets_cover_leap_and_month_end_dates(self):
         for end in (date(2024, 2, 29), date(2026, 3, 31)):
-            result = build_consistency_scores([], end, "Y", False)
+            result = scores([], end, "Y")
             self.assertEqual(len(result.points), 12)
             self.assertEqual(result.points[0].start_date, result.range_start)
             self.assertEqual(result.points[-1].end_date, result.range_end)
@@ -208,19 +227,22 @@ class SleepTrendTests(unittest.TestCase):
         client = type("Client", (), {
             "get_main_sleep_timing_history": AsyncMock(return_value=records),
         })()
-        with patch("main._get_token", new=AsyncMock(return_value="token")), serve_reader(client):
+        sri = AsyncMock(return_value={today - timedelta(days=offset): 100.0 - offset for offset in range(5)} | {today: 104.0})
+        with patch("main._get_token", new=AsyncMock(return_value="token")), serve_reader(client),                 patch("pulse_days.sri_by_day", sri):
             response = TestClient(app).get("/api/sleep/consistency/score?timeframe=W",
                                            headers={"X-User-Date": today.isoformat()})
         self.assertEqual(response.status_code, 200)
         data = response.json()
         self.assertFalse(data["is_mock"])
-        self.assertEqual(data["latest_score"], 100.0)
+        # pulse's stored SRI by wake date, for nights with a main sleep.
+        self.assertEqual(data["latest_score"], 104.0)
         self.assertEqual(data["latest_label"], "Optimal")
         self.assertEqual(data["scored_days"], 5)
         self.assertEqual(data["total_days"], 7)
         self.assertEqual(len(data["points"]), 7)
         previous_start = range_start(range_start(today, "W") - timedelta(days=1), "W")
         client.get_main_sleep_timing_history.assert_awaited_once_with(previous_start - timedelta(days=4), today)
+        self.assertEqual(sri.await_args.args[2:], (previous_start, today))
         legacy = TestClient(app).get("/api/sleep/consistency?timeframe=W")
         self.assertEqual(legacy.status_code, 200)
         self.assertIn("days", legacy.json())
@@ -245,7 +267,7 @@ class SleepTrendTests(unittest.TestCase):
                                 bedtime_minutes=100 if offset % 5 == 0 else 0,
                                 wake_minutes=100 if offset % 5 == 0 else 0)
                    for offset in range(380) if offset % 11 != 0]
-        result = build_consistency_scores(records, end, "6M", False)
+        result = scores(records, end, "6M")
         self.assertEqual(result.points[0].start_date, start.isoformat())
         self.assertEqual(result.points[-1].end_date, end.isoformat())
         self.assertEqual(sum(point.scored_days for point in result.points), result.scored_days)
@@ -254,11 +276,10 @@ class SleepTrendTests(unittest.TestCase):
             self.assertLessEqual((date.fromisoformat(point.end_date) - date.fromisoformat(point.start_date)).days, 6)
         for previous, following in zip(result.points, result.points[1:]):
             self.assertEqual(date.fromisoformat(previous.end_date) + timedelta(days=1), date.fromisoformat(following.start_date))
-        by_date = {r['date']: SleepNight(r['date'], r['bed_time'], r['wake_time']) for r in records}
-        daily = [score_main_sleep(night, by_date).score for day, night in by_date.items() if start <= day <= end]
-        scored = [value for value in daily if value is not None]
+        sri = records_sri(records)
+        scored = [max(0, sri[r['date']]) for r in records if start <= r['date'] <= end]
         self.assertEqual(result.average_score, round(sum(scored) / len(scored), 1))
-        empty = build_consistency_scores([], end, "6M", False)
+        empty = scores([], end, "6M")
         self.assertTrue(all(point.score is None for point in empty.points))
         self.assertIsNone(empty.average_score)
 

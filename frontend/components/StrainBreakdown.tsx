@@ -1,10 +1,10 @@
-import type { StrainAnalytics, StrainMetric } from '@/lib/types';
+import type { StepsGoal, StrainAnalytics, StrainMetric } from '@/lib/types';
 import { durationMetric, strainBreakdown, strainFormat, weekBuckets, zoneColors, zoneKeys, STRAIN_BLUE } from '@/lib/strain';
 import shared from '@/app/recovery/page.module.css';
 import styles from '@/app/strain/page.module.css';
 
 export default function StrainBreakdown({ data, metric }: { data: StrainAnalytics; metric: StrainMetric }) {
-  if (metric === 'steps') return null;
+  if (metric === 'steps') return data.steps_goal ? <StepsGoalStreak goal={data.steps_goal} /> : null;
   const weekly = data.timeframe === 'W';
   let labels: string[], colors: string[], values: (number | null)[];
   if (metric === 'strain') {
@@ -29,5 +29,14 @@ export default function StrainBreakdown({ data, metric }: { data: StrainAnalytic
     <div className={styles.breakdownBar}>{total > 0 && values.map((value, index) => value == null || !value ? null : <span key={index} style={{ width: `${value / total * 100}%`, background: colors[index] }} />)}</div>
     {labels.map((label, index) => <div className={styles.breakdownRow} key={label}><i style={{ background: colors[index] }} /><strong>{durationMetric(metric) ? strainFormat(values[index], metric) : `${values[index]}x`}</strong><span>{label}</span></div>)}
     {!labels.length && <p className={shared.note}>No logged strength activities in this period.</p>}
+  </section>;
+}
+
+function StepsGoalStreak({ goal }: { goal: StepsGoal }) {
+  const rows: [number, string][] = [[goal.streak, 'Current streak (days)'], [goal.longest, 'Longest streak, last 365 days'],
+    [goal.met, `Days met, last ${goal.days}`]];
+  return <section className={styles.breakdown} aria-label="Steps goal streak">
+    <h2>{`STEPS GOAL STREAK (${goal.target.toLocaleString('en-US')}+ STEPS)`}</h2>
+    {rows.map(([value, label]) => <div className={styles.breakdownRow} key={label}><i style={{ background: STRAIN_BLUE }} /><strong>{value}</strong><span>{label}</span></div>)}
   </section>;
 }

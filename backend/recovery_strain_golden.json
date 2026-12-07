@@ -1,0 +1,2228 @@
+{
+ "dashboard": {
+  "recovery": {
+   "acr_penalty": null,
+   "baseline_days": 60,
+   "components": {
+    "sleep_adj": -0.0,
+    "z_hrv": -0.42506414003981885,
+    "z_hrv_raw": -0.42506414003981885,
+    "z_rhr": -0.6744907594765952
+   },
+   "confidence": "high",
+   "data_quality_flag": false,
+   "estimated": true,
+   "estimator": "connected_recovery",
+   "hrv_baseline": 41.7,
+   "hrv_component": null,
+   "hrv_reference_count": 14,
+   "illness_flag": false,
+   "is_calibrating": false,
+   "is_mock": false,
+   "percent": 22,
+   "recent_nights": 7,
+   "rejected_readings": {
+    "hrv_baseline": 0,
+    "hrv_recent": 0,
+    "hrv_today": 0,
+    "hrv_today_low_coverage": 0,
+    "rhr_baseline": 0,
+    "rhr_method": 0,
+    "rhr_today": 0
+   },
+   "rhr_baseline": 55.0,
+   "rhr_baseline_days": 58,
+   "rhr_component": null,
+   "rhr_method": "ASLEEP_TIME_WEIGHTED_V1",
+   "rhr_reference_count": 13,
+   "score": 22.0,
+   "sleep_component": null,
+   "sleep_context": {
+    "need_min": 450.0,
+    "performance": 1.0,
+    "sleep_min": 465.0
+   },
+   "sleep_efficiency_pct": 97.3,
+   "sleep_hours": 7.75,
+   "status": "ok",
+   "status_reason": "Estimated baseline-relative recovery; above normal means higher than usual, not necessarily better.",
+   "strain_component": null,
+   "today_hrv": 37.5,
+   "today_rhr": 57.0,
+   "training_recommendation": "Estimated baseline-relative recovery; above normal means higher than usual, not necessarily better.",
+   "z": -0.77,
+   "zone": "below_normal"
+  },
+  "strain": {
+   "activity_zone_minutes": null,
+   "age_is_default": false,
+   "age_missing": false,
+   "age_used": 30,
+   "analytics": {
+    "avg_strain_28d": 3.751639779541499,
+    "avg_strain_7d": 3.745062706030254,
+    "load_trend": null,
+    "strain_target": null
+   },
+   "avg_hr": 64.3,
+   "calibrating": false,
+   "counted_minutes": 778.0,
+   "coverage": 0.5402777777777777,
+   "date": "2026-11-20",
+   "day_window": {
+    "end": "2026-11-21T00:00:00+05:30",
+    "source": "local_midnight",
+    "start": "2026-11-20T00:00:00+05:30"
+   },
+   "hr_max_exceeded": false,
+   "incidental_strain": 0.0,
+   "is_calibrating": false,
+   "is_mock": false,
+   "label": "Light",
+   "load": 0.0,
+   "low_coverage": true,
+   "max_hr": 104.0,
+   "mode": "connected",
+   "params": {
+    "hr_max": 187.0,
+    "hr_max_source": "age_estimate",
+    "hr_rest": 55.0,
+    "hr_rest_source": "recovery",
+    "rhr_rejected_count": 0,
+    "sex": "m",
+    "sex_source": "profile",
+    "strain_l": 90
+   },
+   "peak_hr_sustained": null,
+   "sample_count": 780,
+   "score_100": 0.0,
+   "score_21": 0.0,
+   "strain": 0.0,
+   "suggested_workouts": [],
+   "workout_strain": 0.0,
+   "workouts": [],
+   "zone_minutes": {
+    "zone1": 28.0,
+    "zone2": 0.0,
+    "zone3": 0.0,
+    "zone4": 0.0,
+    "zone5": 0.0
+   }
+  }
+ },
+ "recovery": {
+  "acr_penalty": null,
+  "baseline_days": 60,
+  "components": {
+   "sleep_adj": -0.0,
+   "z_hrv": -0.42506414003981885,
+   "z_hrv_raw": -0.42506414003981885,
+   "z_rhr": -0.6744907594765952
+  },
+  "confidence": "high",
+  "data_quality_flag": false,
+  "estimated": true,
+  "estimator": "connected_recovery",
+  "hrv_baseline": 41.7,
+  "hrv_component": null,
+  "hrv_reference_count": 14,
+  "illness_flag": false,
+  "is_calibrating": false,
+  "is_mock": false,
+  "percent": 22,
+  "recent_nights": 7,
+  "rejected_readings": {
+   "hrv_baseline": 0,
+   "hrv_recent": 0,
+   "hrv_today": 0,
+   "hrv_today_low_coverage": 0,
+   "rhr_baseline": 0,
+   "rhr_method": 0,
+   "rhr_today": 0
+  },
+  "rhr_baseline": 55.0,
+  "rhr_baseline_days": 58,
+  "rhr_component": null,
+  "rhr_method": "ASLEEP_TIME_WEIGHTED_V1",
+  "rhr_reference_count": 13,
+  "score": 22.0,
+  "sleep_component": null,
+  "sleep_context": {
+   "need_min": 450.0,
+   "performance": 1.0,
+   "sleep_min": 465.0
+  },
+  "sleep_efficiency_pct": 97.3,
+  "sleep_hours": 7.75,
+  "status": "ok",
+  "status_reason": "Estimated baseline-relative recovery; above normal means higher than usual, not necessarily better.",
+  "strain_component": null,
+  "today_hrv": 37.5,
+  "today_rhr": 57.0,
+  "training_recommendation": "Estimated baseline-relative recovery; above normal means higher than usual, not necessarily better.",
+  "z": -0.77,
+  "zone": "below_normal"
+ },
+ "recovery_analytics_M": {
+  "averages": {
+   "hrv": 41.13,
+   "recovery": 42.6,
+   "respiratory_rate": 14.460666666666667,
+   "rhr": 55.0
+  },
+  "current": {
+   "acr_penalty": null,
+   "baseline_days": 60,
+   "components": {
+    "sleep_adj": -0.0,
+    "z_hrv": -0.42506414003981885,
+    "z_hrv_raw": -0.42506414003981885,
+    "z_rhr": -0.6744907594765952
+   },
+   "confidence": "high",
+   "data_quality_flag": false,
+   "estimated": true,
+   "estimator": "connected_recovery",
+   "hrv_baseline": 41.7,
+   "hrv_component": null,
+   "hrv_reference_count": 14,
+   "illness_flag": false,
+   "is_calibrating": false,
+   "is_mock": false,
+   "percent": 22,
+   "recent_nights": 7,
+   "rejected_readings": {
+    "hrv_baseline": 0,
+    "hrv_recent": 0,
+    "hrv_today": 0,
+    "hrv_today_low_coverage": 0,
+    "rhr_baseline": 0,
+    "rhr_method": 0,
+    "rhr_today": 0
+   },
+   "rhr_baseline": 55.0,
+   "rhr_baseline_days": 58,
+   "rhr_component": null,
+   "rhr_method": "ASLEEP_TIME_WEIGHTED_V1",
+   "rhr_reference_count": 13,
+   "score": 22,
+   "sleep_component": null,
+   "sleep_context": {
+    "need_min": 450.0,
+    "performance": 1.0,
+    "sleep_min": 465.0
+   },
+   "sleep_efficiency_pct": 97.3,
+   "sleep_hours": 7.75,
+   "status": "ok",
+   "status_reason": "Estimated baseline-relative recovery; above normal means higher than usual, not necessarily better.",
+   "strain_component": null,
+   "today_hrv": 37.5,
+   "today_rhr": 57.0,
+   "training_recommendation": "Estimated baseline-relative recovery; above normal means higher than usual, not necessarily better.",
+   "z": -0.77,
+   "zone": "below_normal"
+  },
+  "days": [
+   {
+    "confidence": "medium",
+    "date": "2026-10-22",
+    "hrv": 47.8,
+    "recovery": 63,
+    "respiratory_rate": 15.32,
+    "rhr": 55.0,
+    "skin_temperature": 33.38,
+    "sleep_context_missing": true,
+    "spo2": null,
+    "zone": "normal"
+   },
+   {
+    "confidence": "medium",
+    "date": "2026-10-23",
+    "hrv": 38.7,
+    "recovery": 14,
+    "respiratory_rate": 14.06,
+    "rhr": 57.0,
+    "skin_temperature": 33.37,
+    "sleep_context_missing": true,
+    "spo2": null,
+    "zone": "below_normal"
+   },
+   {
+    "confidence": "medium",
+    "date": "2026-10-24",
+    "hrv": 37.7,
+    "recovery": 39,
+    "respiratory_rate": 14.3,
+    "rhr": 52.0,
+    "skin_temperature": 33.44,
+    "sleep_context_missing": true,
+    "spo2": null,
+    "zone": "normal"
+   },
+   {
+    "confidence": "medium",
+    "date": "2026-10-25",
+    "hrv": 36.7,
+    "recovery": 22,
+    "respiratory_rate": 13.73,
+    "rhr": 54.0,
+    "skin_temperature": 33.42,
+    "sleep_context_missing": true,
+    "spo2": null,
+    "zone": "below_normal"
+   },
+   {
+    "confidence": "medium",
+    "date": "2026-10-26",
+    "hrv": 41.8,
+    "recovery": 30,
+    "respiratory_rate": 14.15,
+    "rhr": 56.0,
+    "skin_temperature": 33.38,
+    "sleep_context_missing": true,
+    "spo2": null,
+    "zone": "below_normal"
+   },
+   {
+    "confidence": "medium",
+    "date": "2026-10-27",
+    "hrv": 45.4,
+    "recovery": 29,
+    "respiratory_rate": 15.35,
+    "rhr": 58.0,
+    "skin_temperature": 33.49,
+    "sleep_context_missing": true,
+    "spo2": null,
+    "zone": "below_normal"
+   },
+   {
+    "confidence": "medium",
+    "date": "2026-10-28",
+    "hrv": 36.2,
+    "recovery": 29,
+    "respiratory_rate": 13.66,
+    "rhr": 53.0,
+    "skin_temperature": 33.58,
+    "sleep_context_missing": true,
+    "spo2": null,
+    "zone": "below_normal"
+   },
+   {
+    "confidence": "medium",
+    "date": "2026-10-29",
+    "hrv": 46.2,
+    "recovery": 61,
+    "respiratory_rate": 14.65,
+    "rhr": 55.0,
+    "skin_temperature": 32.85,
+    "sleep_context_missing": true,
+    "spo2": null,
+    "zone": "normal"
+   },
+   {
+    "confidence": "medium",
+    "date": "2026-10-30",
+    "hrv": 41.0,
+    "recovery": 22,
+    "respiratory_rate": 15.02,
+    "rhr": 57.0,
+    "skin_temperature": 33.07,
+    "sleep_context_missing": true,
+    "spo2": null,
+    "zone": "below_normal"
+   },
+   {
+    "confidence": "medium",
+    "date": "2026-10-31",
+    "hrv": 53.4,
+    "recovery": 93,
+    "respiratory_rate": 14.74,
+    "rhr": 52.0,
+    "skin_temperature": 33.4,
+    "sleep_context_missing": true,
+    "spo2": null,
+    "zone": "above_normal"
+   },
+   {
+    "confidence": "medium",
+    "date": "2026-11-01",
+    "hrv": 29.1,
+    "recovery": 8,
+    "respiratory_rate": 13.88,
+    "rhr": 54.0,
+    "skin_temperature": 33.22,
+    "sleep_context_missing": true,
+    "spo2": null,
+    "zone": "below_normal"
+   },
+   {
+    "confidence": "medium",
+    "date": "2026-11-02",
+    "hrv": 40.6,
+    "recovery": 38,
+    "respiratory_rate": 14.3,
+    "rhr": 56.0,
+    "skin_temperature": 32.91,
+    "sleep_context_missing": true,
+    "spo2": null,
+    "zone": "normal"
+   },
+   {
+    "confidence": "medium",
+    "date": "2026-11-03",
+    "hrv": 41.3,
+    "recovery": 25,
+    "respiratory_rate": 14.1,
+    "rhr": 58.0,
+    "skin_temperature": 33.26,
+    "sleep_context_missing": true,
+    "spo2": null,
+    "zone": "below_normal"
+   },
+   {
+    "confidence": "medium",
+    "date": "2026-11-04",
+    "hrv": 46.5,
+    "recovery": 78,
+    "respiratory_rate": 14.44,
+    "rhr": 53.0,
+    "skin_temperature": 33.43,
+    "sleep_context_missing": true,
+    "spo2": null,
+    "zone": "above_normal"
+   },
+   {
+    "confidence": "medium",
+    "date": "2026-11-05",
+    "hrv": 40.7,
+    "recovery": 47,
+    "respiratory_rate": 13.92,
+    "rhr": 55.0,
+    "skin_temperature": 33.08,
+    "sleep_context_missing": true,
+    "spo2": null,
+    "zone": "normal"
+   },
+   {
+    "confidence": "medium",
+    "date": "2026-11-06",
+    "hrv": 36.7,
+    "recovery": 16,
+    "respiratory_rate": 15.14,
+    "rhr": null,
+    "skin_temperature": 33.09,
+    "sleep_context_missing": true,
+    "spo2": null,
+    "zone": "below_normal"
+   },
+   {
+    "confidence": "medium",
+    "date": "2026-11-07",
+    "hrv": 38.9,
+    "recovery": 59,
+    "respiratory_rate": 14.29,
+    "rhr": 52.0,
+    "skin_temperature": 33.37,
+    "sleep_context_missing": true,
+    "spo2": null,
+    "zone": "normal"
+   },
+   {
+    "confidence": "medium",
+    "date": "2026-11-08",
+    "hrv": 42.6,
+    "recovery": 53,
+    "respiratory_rate": 14.5,
+    "rhr": 54.0,
+    "skin_temperature": 33.23,
+    "sleep_context_missing": true,
+    "spo2": null,
+    "zone": "normal"
+   },
+   {
+    "confidence": "medium",
+    "date": "2026-11-09",
+    "hrv": 35.1,
+    "recovery": 17,
+    "respiratory_rate": 13.97,
+    "rhr": 56.0,
+    "skin_temperature": 33.35,
+    "sleep_context_missing": true,
+    "spo2": null,
+    "zone": "below_normal"
+   },
+   {
+    "confidence": "medium",
+    "date": "2026-11-10",
+    "hrv": 41.0,
+    "recovery": 23,
+    "respiratory_rate": 14.35,
+    "rhr": 58.0,
+    "skin_temperature": 33.01,
+    "sleep_context_missing": true,
+    "spo2": null,
+    "zone": "below_normal"
+   },
+   {
+    "confidence": "medium",
+    "date": "2026-11-11",
+    "hrv": 42.1,
+    "recovery": 65,
+    "respiratory_rate": 14.41,
+    "rhr": 53.0,
+    "skin_temperature": 32.69,
+    "sleep_context_missing": true,
+    "spo2": null,
+    "zone": "normal"
+   },
+   {
+    "confidence": "medium",
+    "date": "2026-11-12",
+    "hrv": 42.9,
+    "recovery": 50,
+    "respiratory_rate": 13.84,
+    "rhr": 55.0,
+    "skin_temperature": 33.46,
+    "sleep_context_missing": true,
+    "spo2": null,
+    "zone": "normal"
+   },
+   {
+    "confidence": "medium",
+    "date": "2026-11-13",
+    "hrv": 43.3,
+    "recovery": 38,
+    "respiratory_rate": 14.65,
+    "rhr": 57.0,
+    "skin_temperature": 33.12,
+    "sleep_context_missing": true,
+    "spo2": null,
+    "zone": "normal"
+   },
+   {
+    "confidence": "medium",
+    "date": "2026-11-14",
+    "hrv": 38.8,
+    "recovery": 62,
+    "respiratory_rate": 14.23,
+    "rhr": 52.0,
+    "skin_temperature": 32.85,
+    "sleep_context_missing": true,
+    "spo2": null,
+    "zone": "normal"
+   },
+   {
+    "confidence": "medium",
+    "date": "2026-11-15",
+    "hrv": 46.0,
+    "recovery": 75,
+    "respiratory_rate": 14.77,
+    "rhr": 54.0,
+    "skin_temperature": 33.13,
+    "sleep_context_missing": true,
+    "spo2": null,
+    "zone": "above_normal"
+   },
+   {
+    "confidence": "medium",
+    "date": "2026-11-16",
+    "hrv": 42.5,
+    "recovery": 48,
+    "respiratory_rate": 14.65,
+    "rhr": 56.0,
+    "skin_temperature": 33.24,
+    "sleep_context_missing": true,
+    "spo2": null,
+    "zone": "normal"
+   },
+   {
+    "confidence": "medium",
+    "date": "2026-11-17",
+    "hrv": 41.3,
+    "recovery": 31,
+    "respiratory_rate": 14.78,
+    "rhr": 58.0,
+    "skin_temperature": 33.36,
+    "sleep_context_missing": true,
+    "spo2": null,
+    "zone": "normal"
+   },
+   {
+    "confidence": "medium",
+    "date": "2026-11-18",
+    "hrv": 39.9,
+    "recovery": 64,
+    "respiratory_rate": 15.21,
+    "rhr": 53.0,
+    "skin_temperature": 33.29,
+    "sleep_context_missing": true,
+    "spo2": null,
+    "zone": "normal"
+   },
+   {
+    "confidence": "medium",
+    "date": "2026-11-19",
+    "hrv": 42.2,
+    "recovery": 57,
+    "respiratory_rate": 14.72,
+    "rhr": 55.0,
+    "skin_temperature": 33.42,
+    "sleep_context_missing": true,
+    "spo2": null,
+    "zone": "normal"
+   },
+   {
+    "confidence": "high",
+    "date": "2026-11-20",
+    "hrv": 37.5,
+    "recovery": 22,
+    "respiratory_rate": 14.69,
+    "rhr": 57.0,
+    "skin_temperature": 33.21,
+    "sleep_context_missing": false,
+    "spo2": null,
+    "zone": "below_normal"
+   }
+  ],
+  "demo_mode": null,
+  "estimator": "connected_recovery",
+  "health_monitor": {
+   "assessed": 4,
+   "expected": 5,
+   "within": 4
+  },
+  "is_mock": false,
+  "monthly_buckets": [
+   {
+    "averages": {
+     "hrv": null,
+     "recovery": null,
+     "respiratory_rate": null,
+     "rhr": null
+    },
+    "counts": {
+     "hrv": 0,
+     "recovery": 0,
+     "respiratory_rate": 0,
+     "rhr": 0
+    },
+    "end_date": "2026-06-20",
+    "start_date": "2026-05-21"
+   },
+   {
+    "averages": {
+     "hrv": null,
+     "recovery": null,
+     "respiratory_rate": null,
+     "rhr": null
+    },
+    "counts": {
+     "hrv": 0,
+     "recovery": 0,
+     "respiratory_rate": 0,
+     "rhr": 0
+    },
+    "end_date": "2026-07-20",
+    "start_date": "2026-06-21"
+   },
+   {
+    "averages": {
+     "hrv": null,
+     "recovery": null,
+     "respiratory_rate": null,
+     "rhr": null
+    },
+    "counts": {
+     "hrv": 0,
+     "recovery": 0,
+     "respiratory_rate": 0,
+     "rhr": 0
+    },
+    "end_date": "2026-08-20",
+    "start_date": "2026-07-21"
+   },
+   {
+    "averages": {
+     "hrv": null,
+     "recovery": null,
+     "respiratory_rate": null,
+     "rhr": null
+    },
+    "counts": {
+     "hrv": 0,
+     "recovery": 0,
+     "respiratory_rate": 0,
+     "rhr": 0
+    },
+    "end_date": "2026-09-20",
+    "start_date": "2026-08-21"
+   },
+   {
+    "averages": {
+     "hrv": null,
+     "recovery": null,
+     "respiratory_rate": null,
+     "rhr": null
+    },
+    "counts": {
+     "hrv": 0,
+     "recovery": 0,
+     "respiratory_rate": 0,
+     "rhr": 0
+    },
+    "end_date": "2026-10-20",
+    "start_date": "2026-09-21"
+   },
+   {
+    "averages": {
+     "hrv": 41.13,
+     "recovery": 42.6,
+     "respiratory_rate": 14.460666666666667,
+     "rhr": 55.0
+    },
+    "counts": {
+     "hrv": 30,
+     "recovery": 30,
+     "respiratory_rate": 30,
+     "rhr": 29
+    },
+    "end_date": "2026-11-20",
+    "start_date": "2026-10-21"
+   }
+  ],
+  "notes": "Historical Recovery estimates use HRV/RHR without unavailable historical sleep need; confidence is reduced. Missing values remain gaps. Typical ranges are median \u00b1 one robust SD, not medical limits.",
+  "previous_averages": {
+   "hrv": 41.766666666666666,
+   "recovery": 41.73684210526316,
+   "respiratory_rate": 14.540333333333333,
+   "rhr": 54.96551724137931
+  },
+  "previous_range_end": "2026-10-21",
+  "prior_30_day_averages": {
+   "hrv": 41.17,
+   "respiratory_rate": 14.424666666666667,
+   "rhr": 54.86206896551724
+  },
+  "range_end": "2026-11-20",
+  "range_start": "2026-10-22",
+  "timeframe": "M",
+  "typical_range_reasons": {
+   "hrv": null,
+   "respiratory_rate": null,
+   "rhr": null,
+   "skin_temperature": null,
+   "spo2": "insufficient_reference"
+  },
+  "typical_ranges": {
+   "hrv": {
+    "days": 60,
+    "high": 46.2659286421958,
+    "low": 36.688553538551396
+   },
+   "respiratory_rate": {
+    "days": 60,
+    "high": 15.018388,
+    "low": 13.891612
+   },
+   "rhr": {
+    "days": 58,
+    "high": 57.9652,
+    "low": 52.0348
+   },
+   "skin_temperature": {
+    "days": 60,
+    "high": 33.484629,
+    "low": 32.995371000000006
+   },
+   "spo2": null
+  }
+ },
+ "recovery_analytics_W": {
+  "averages": {
+   "hrv": 41.17142857142857,
+   "recovery": 51.285714285714285,
+   "respiratory_rate": 14.721428571428572,
+   "rhr": 55.0
+  },
+  "current": {
+   "acr_penalty": null,
+   "baseline_days": 60,
+   "components": {
+    "sleep_adj": -0.0,
+    "z_hrv": -0.42506414003981885,
+    "z_hrv_raw": -0.42506414003981885,
+    "z_rhr": -0.6744907594765952
+   },
+   "confidence": "high",
+   "data_quality_flag": false,
+   "estimated": true,
+   "estimator": "connected_recovery",
+   "hrv_baseline": 41.7,
+   "hrv_component": null,
+   "hrv_reference_count": 14,
+   "illness_flag": false,
+   "is_calibrating": false,
+   "is_mock": false,
+   "percent": 22,
+   "recent_nights": 7,
+   "rejected_readings": {
+    "hrv_baseline": 0,
+    "hrv_recent": 0,
+    "hrv_today": 0,
+    "hrv_today_low_coverage": 0,
+    "rhr_baseline": 0,
+    "rhr_method": 0,
+    "rhr_today": 0
+   },
+   "rhr_baseline": 55.0,
+   "rhr_baseline_days": 58,
+   "rhr_component": null,
+   "rhr_method": "ASLEEP_TIME_WEIGHTED_V1",
+   "rhr_reference_count": 13,
+   "score": 22,
+   "sleep_component": null,
+   "sleep_context": {
+    "need_min": 450.0,
+    "performance": 1.0,
+    "sleep_min": 465.0
+   },
+   "sleep_efficiency_pct": 97.3,
+   "sleep_hours": 7.75,
+   "status": "ok",
+   "status_reason": "Estimated baseline-relative recovery; above normal means higher than usual, not necessarily better.",
+   "strain_component": null,
+   "today_hrv": 37.5,
+   "today_rhr": 57.0,
+   "training_recommendation": "Estimated baseline-relative recovery; above normal means higher than usual, not necessarily better.",
+   "z": -0.77,
+   "zone": "below_normal"
+  },
+  "days": [
+   {
+    "confidence": "medium",
+    "date": "2026-11-14",
+    "hrv": 38.8,
+    "recovery": 62,
+    "respiratory_rate": 14.23,
+    "rhr": 52.0,
+    "skin_temperature": 32.85,
+    "sleep_context_missing": true,
+    "spo2": null,
+    "zone": "normal"
+   },
+   {
+    "confidence": "medium",
+    "date": "2026-11-15",
+    "hrv": 46.0,
+    "recovery": 75,
+    "respiratory_rate": 14.77,
+    "rhr": 54.0,
+    "skin_temperature": 33.13,
+    "sleep_context_missing": true,
+    "spo2": null,
+    "zone": "above_normal"
+   },
+   {
+    "confidence": "medium",
+    "date": "2026-11-16",
+    "hrv": 42.5,
+    "recovery": 48,
+    "respiratory_rate": 14.65,
+    "rhr": 56.0,
+    "skin_temperature": 33.24,
+    "sleep_context_missing": true,
+    "spo2": null,
+    "zone": "normal"
+   },
+   {
+    "confidence": "medium",
+    "date": "2026-11-17",
+    "hrv": 41.3,
+    "recovery": 31,
+    "respiratory_rate": 14.78,
+    "rhr": 58.0,
+    "skin_temperature": 33.36,
+    "sleep_context_missing": true,
+    "spo2": null,
+    "zone": "normal"
+   },
+   {
+    "confidence": "medium",
+    "date": "2026-11-18",
+    "hrv": 39.9,
+    "recovery": 64,
+    "respiratory_rate": 15.21,
+    "rhr": 53.0,
+    "skin_temperature": 33.29,
+    "sleep_context_missing": true,
+    "spo2": null,
+    "zone": "normal"
+   },
+   {
+    "confidence": "medium",
+    "date": "2026-11-19",
+    "hrv": 42.2,
+    "recovery": 57,
+    "respiratory_rate": 14.72,
+    "rhr": 55.0,
+    "skin_temperature": 33.42,
+    "sleep_context_missing": true,
+    "spo2": null,
+    "zone": "normal"
+   },
+   {
+    "confidence": "high",
+    "date": "2026-11-20",
+    "hrv": 37.5,
+    "recovery": 22,
+    "respiratory_rate": 14.69,
+    "rhr": 57.0,
+    "skin_temperature": 33.21,
+    "sleep_context_missing": false,
+    "spo2": null,
+    "zone": "below_normal"
+   }
+  ],
+  "demo_mode": null,
+  "estimator": "connected_recovery",
+  "health_monitor": {
+   "assessed": 4,
+   "expected": 5,
+   "within": 4
+  },
+  "is_mock": false,
+  "monthly_buckets": [
+   {
+    "averages": {
+     "hrv": null,
+     "recovery": null,
+     "respiratory_rate": null,
+     "rhr": null
+    },
+    "counts": {
+     "hrv": 0,
+     "recovery": 0,
+     "respiratory_rate": 0,
+     "rhr": 0
+    },
+    "end_date": "2026-06-20",
+    "start_date": "2026-05-21"
+   },
+   {
+    "averages": {
+     "hrv": null,
+     "recovery": null,
+     "respiratory_rate": null,
+     "rhr": null
+    },
+    "counts": {
+     "hrv": 0,
+     "recovery": 0,
+     "respiratory_rate": 0,
+     "rhr": 0
+    },
+    "end_date": "2026-07-20",
+    "start_date": "2026-06-21"
+   },
+   {
+    "averages": {
+     "hrv": null,
+     "recovery": null,
+     "respiratory_rate": null,
+     "rhr": null
+    },
+    "counts": {
+     "hrv": 0,
+     "recovery": 0,
+     "respiratory_rate": 0,
+     "rhr": 0
+    },
+    "end_date": "2026-08-20",
+    "start_date": "2026-07-21"
+   },
+   {
+    "averages": {
+     "hrv": null,
+     "recovery": null,
+     "respiratory_rate": null,
+     "rhr": null
+    },
+    "counts": {
+     "hrv": 0,
+     "recovery": 0,
+     "respiratory_rate": 0,
+     "rhr": 0
+    },
+    "end_date": "2026-09-20",
+    "start_date": "2026-08-21"
+   },
+   {
+    "averages": {
+     "hrv": null,
+     "recovery": null,
+     "respiratory_rate": null,
+     "rhr": null
+    },
+    "counts": {
+     "hrv": 0,
+     "recovery": 0,
+     "respiratory_rate": 0,
+     "rhr": 0
+    },
+    "end_date": "2026-10-20",
+    "start_date": "2026-09-21"
+   },
+   {
+    "averages": {
+     "hrv": 41.17142857142857,
+     "recovery": 51.285714285714285,
+     "respiratory_rate": 14.721428571428572,
+     "rhr": 55.0
+    },
+    "counts": {
+     "hrv": 7,
+     "recovery": 7,
+     "respiratory_rate": 7,
+     "rhr": 7
+    },
+    "end_date": "2026-11-20",
+    "start_date": "2026-10-21"
+   }
+  ],
+  "notes": "Historical Recovery estimates use HRV/RHR without unavailable historical sleep need; confidence is reduced. Missing values remain gaps. Typical ranges are median \u00b1 one robust SD, not medical limits.",
+  "previous_averages": {
+   "hrv": 40.84285714285714,
+   "recovery": 43.57142857142857,
+   "respiratory_rate": 14.287142857142857,
+   "rhr": 55.0
+  },
+  "previous_range_end": "2026-11-13",
+  "prior_30_day_averages": {
+   "hrv": 41.17,
+   "respiratory_rate": 14.424666666666667,
+   "rhr": 54.86206896551724
+  },
+  "range_end": "2026-11-20",
+  "range_start": "2026-11-14",
+  "timeframe": "W",
+  "typical_range_reasons": {
+   "hrv": null,
+   "respiratory_rate": null,
+   "rhr": null,
+   "skin_temperature": null,
+   "spo2": "insufficient_reference"
+  },
+  "typical_ranges": {
+   "hrv": {
+    "days": 60,
+    "high": 46.2659286421958,
+    "low": 36.688553538551396
+   },
+   "respiratory_rate": {
+    "days": 60,
+    "high": 15.018388,
+    "low": 13.891612
+   },
+   "rhr": {
+    "days": 58,
+    "high": 57.9652,
+    "low": 52.0348
+   },
+   "skin_temperature": {
+    "days": 60,
+    "high": 33.484629,
+    "low": 32.995371000000006
+   },
+   "spo2": null
+  }
+ },
+ "strain_2026-11-12": {
+  "activity_zone_minutes": {
+   "zone1": 0.0,
+   "zone2": 0.0,
+   "zone3": 0.0,
+   "zone4": 0.0,
+   "zone5": 0.0
+  },
+  "age_is_default": false,
+  "age_missing": false,
+  "age_used": 30,
+  "analytics": {
+   "avg_strain_28d": 4.384586328561535,
+   "avg_strain_7d": 4.384586328561535,
+   "load_trend": null,
+   "strain_target": {
+    "high": 14,
+    "low": 10,
+    "status": "under"
+   }
+  },
+  "avg_hr": 66.5,
+  "calibrating": false,
+  "counted_minutes": 1319.0,
+  "coverage": 0.9159722222222222,
+  "date": "2026-11-12",
+  "day_window": {
+   "end": "2026-11-13T00:00:00+05:30",
+   "source": "local_midnight",
+   "start": "2026-11-12T00:00:00+05:30"
+  },
+  "hr_max_exceeded": false,
+  "incidental_strain": 0.0,
+  "is_calibrating": false,
+  "is_mock": false,
+  "label": "Light",
+  "load": 0.0,
+  "low_coverage": false,
+  "max_hr": 104.0,
+  "mode": "connected",
+  "params": {
+   "hr_max": 187.0,
+   "hr_max_source": "age_estimate",
+   "hr_rest": 54.5,
+   "hr_rest_source": "recovery",
+   "rhr_rejected_count": 0,
+   "sex": "m",
+   "sex_source": "profile",
+   "strain_l": 90
+  },
+  "peak_hr_sustained": null,
+  "sample_count": 1321,
+  "score_100": 0.0,
+  "score_21": 0.0,
+  "strain": 0.0,
+  "suggested_workouts": [],
+  "workout_strain": 0.0,
+  "workouts": [],
+  "zone_minutes": {
+   "zone1": 28.0,
+   "zone2": 0.0,
+   "zone3": 0.0,
+   "zone4": 0.0,
+   "zone5": 0.0
+  }
+ },
+ "strain_2026-11-13": {
+  "activity_zone_minutes": {
+   "zone1": 0.0,
+   "zone2": 0.0,
+   "zone3": 0.0,
+   "zone4": 0.0,
+   "zone5": 0.0
+  },
+  "age_is_default": false,
+  "age_missing": false,
+  "age_used": 30,
+  "analytics": {
+   "avg_strain_28d": 3.758216853052744,
+   "avg_strain_7d": 3.758216853052744,
+   "load_trend": null,
+   "strain_target": {
+    "high": 14,
+    "low": 10,
+    "status": "under"
+   }
+  },
+  "avg_hr": 66.5,
+  "calibrating": false,
+  "counted_minutes": 1440.0,
+  "coverage": 1.0,
+  "date": "2026-11-13",
+  "day_window": {
+   "end": "2026-11-14T00:00:00+05:30",
+   "source": "local_midnight",
+   "start": "2026-11-13T00:00:00+05:30"
+  },
+  "hr_max_exceeded": false,
+  "incidental_strain": 0.0,
+  "is_calibrating": false,
+  "is_mock": false,
+  "label": "Light",
+  "load": 0.0,
+  "low_coverage": false,
+  "max_hr": 104.0,
+  "mode": "connected",
+  "params": {
+   "hr_max": 187.0,
+   "hr_max_source": "age_estimate",
+   "hr_rest": 55.0,
+   "hr_rest_source": "recovery",
+   "rhr_rejected_count": 0,
+   "sex": "m",
+   "sex_source": "profile",
+   "strain_l": 90
+  },
+  "peak_hr_sustained": null,
+  "sample_count": 1441,
+  "score_100": 0.0,
+  "score_21": 0.0,
+  "strain": 0.0,
+  "suggested_workouts": [],
+  "workout_strain": 0.0,
+  "workouts": [],
+  "zone_minutes": {
+   "zone1": 28.0,
+   "zone2": 0.0,
+   "zone3": 0.0,
+   "zone4": 0.0,
+   "zone5": 0.0
+  }
+ },
+ "strain_2026-11-14": {
+  "activity_zone_minutes": {
+   "zone1": 1.0,
+   "zone2": 0.0,
+   "zone3": 0.0,
+   "zone4": 44.0,
+   "zone5": 0.0
+  },
+  "age_is_default": false,
+  "age_missing": false,
+  "age_used": 30,
+  "analytics": {
+   "avg_strain_28d": 4.92726886096584,
+   "avg_strain_7d": 5.631164412532388,
+   "load_trend": null,
+   "strain_target": {
+    "high": 14,
+    "low": 10,
+    "status": "on"
+   }
+  },
+  "avg_hr": 68.5,
+  "calibrating": false,
+  "counted_minutes": 1440.0,
+  "coverage": 1.0,
+  "date": "2026-11-14",
+  "day_window": {
+   "end": "2026-11-15T00:00:00+05:30",
+   "source": "local_midnight",
+   "start": "2026-11-14T00:00:00+05:30"
+  },
+  "hr_max_exceeded": false,
+  "incidental_strain": 0.6,
+  "is_calibrating": false,
+  "is_mock": false,
+  "label": "Moderate",
+  "load": 88.1,
+  "low_coverage": false,
+  "max_hr": 156.0,
+  "mode": "connected",
+  "params": {
+   "hr_max": 187.0,
+   "hr_max_source": "age_estimate",
+   "hr_rest": 55.0,
+   "hr_rest_source": "recovery",
+   "rhr_rejected_count": 0,
+   "sex": "m",
+   "sex_source": "profile",
+   "strain_l": 90
+  },
+  "peak_hr_sustained": null,
+  "sample_count": 1441,
+  "score_100": 62.4,
+  "score_21": 13.1,
+  "strain": 13.1,
+  "suggested_workouts": [],
+  "workout_strain": 87.5,
+  "workouts": [
+   {
+    "activity_name": "Run",
+    "avg_hr": 151.0,
+    "duration_min": 45.0,
+    "end": "2026-11-14T18:45:00+05:30",
+    "exercise_type": "RUNNING",
+    "load": 87.5,
+    "max_hr": 156.0,
+    "name": "Run",
+    "start": "2026-11-14T18:00:00+05:30",
+    "strain": 13.0,
+    "zone_minutes": {
+     "zone1": 1.0,
+     "zone2": 0.0,
+     "zone3": 0.0,
+     "zone4": 44.0,
+     "zone5": 0.0
+    }
+   }
+  ],
+  "zone_minutes": {
+   "zone1": 30.0,
+   "zone2": 0.0,
+   "zone3": 0.0,
+   "zone4": 44.0,
+   "zone5": 0.0
+  }
+ },
+ "strain_2026-11-15": {
+  "activity_zone_minutes": {
+   "zone1": 0.0,
+   "zone2": 0.0,
+   "zone3": 0.0,
+   "zone4": 0.0,
+   "zone5": 0.0
+  },
+  "age_is_default": false,
+  "age_missing": false,
+  "age_used": 30,
+  "analytics": {
+   "avg_strain_28d": 4.379794543080746,
+   "avg_strain_7d": 3.7511901298417274,
+   "load_trend": null,
+   "strain_target": {
+    "high": 18,
+    "low": 14,
+    "status": "under"
+   }
+  },
+  "avg_hr": 66.6,
+  "calibrating": false,
+  "counted_minutes": 1440.0,
+  "coverage": 1.0,
+  "date": "2026-11-15",
+  "day_window": {
+   "end": "2026-11-16T00:00:00+05:30",
+   "source": "local_midnight",
+   "start": "2026-11-15T00:00:00+05:30"
+  },
+  "hr_max_exceeded": false,
+  "incidental_strain": 0.0,
+  "is_calibrating": false,
+  "is_mock": false,
+  "label": "Light",
+  "load": 0.0,
+  "low_coverage": false,
+  "max_hr": 104.0,
+  "mode": "connected",
+  "params": {
+   "hr_max": 187.0,
+   "hr_max_source": "age_estimate",
+   "hr_rest": 55.0,
+   "hr_rest_source": "recovery",
+   "rhr_rejected_count": 0,
+   "sex": "m",
+   "sex_source": "profile",
+   "strain_l": 90
+  },
+  "peak_hr_sustained": null,
+  "sample_count": 1441,
+  "score_100": 0.0,
+  "score_21": 0.0,
+  "strain": 0.0,
+  "suggested_workouts": [],
+  "workout_strain": 0.0,
+  "workouts": [],
+  "zone_minutes": {
+   "zone1": 28.0,
+   "zone2": 0.0,
+   "zone3": 0.0,
+   "zone4": 0.0,
+   "zone5": 0.0
+  }
+ },
+ "strain_2026-11-16": {
+  "activity_zone_minutes": {
+   "zone1": 0.0,
+   "zone2": 0.0,
+   "zone3": 0.0,
+   "zone4": 0.0,
+   "zone5": 0.0
+  },
+  "age_is_default": false,
+  "age_missing": false,
+  "age_used": 30,
+  "analytics": {
+   "avg_strain_28d": 3.9418150887726715,
+   "avg_strain_7d": 3.7511901298417274,
+   "load_trend": null,
+   "strain_target": {
+    "high": 14,
+    "low": 10,
+    "status": "under"
+   }
+  },
+  "avg_hr": 66.8,
+  "calibrating": false,
+  "counted_minutes": 1319.0,
+  "coverage": 0.9159722222222222,
+  "date": "2026-11-16",
+  "day_window": {
+   "end": "2026-11-17T00:00:00+05:30",
+   "source": "local_midnight",
+   "start": "2026-11-16T00:00:00+05:30"
+  },
+  "hr_max_exceeded": false,
+  "incidental_strain": 0.0,
+  "is_calibrating": false,
+  "is_mock": false,
+  "label": "Light",
+  "load": 0.0,
+  "low_coverage": false,
+  "max_hr": 104.0,
+  "mode": "connected",
+  "params": {
+   "hr_max": 187.0,
+   "hr_max_source": "age_estimate",
+   "hr_rest": 55.0,
+   "hr_rest_source": "recovery",
+   "rhr_rejected_count": 0,
+   "sex": "m",
+   "sex_source": "profile",
+   "strain_l": 90
+  },
+  "peak_hr_sustained": null,
+  "sample_count": 1321,
+  "score_100": 0.0,
+  "score_21": 0.0,
+  "strain": 0.0,
+  "suggested_workouts": [],
+  "workout_strain": 0.0,
+  "workouts": [],
+  "zone_minutes": {
+   "zone1": 28.0,
+   "zone2": 0.0,
+   "zone3": 0.0,
+   "zone4": 0.0,
+   "zone5": 0.0
+  }
+ },
+ "strain_2026-11-17": {
+  "activity_zone_minutes": {
+   "zone1": 1.0,
+   "zone2": 0.0,
+   "zone3": 0.0,
+   "zone4": 44.0,
+   "zone5": 0.0
+  },
+  "age_is_default": false,
+  "age_missing": false,
+  "age_used": 30,
+  "analytics": {
+   "avg_strain_28d": 4.774814264870999,
+   "avg_strain_7d": 5.623305276392338,
+   "load_trend": null,
+   "strain_target": {
+    "high": 10,
+    "low": 4,
+    "status": "over"
+   }
+  },
+  "avg_hr": 68.8,
+  "calibrating": false,
+  "counted_minutes": 1440.0,
+  "coverage": 1.0,
+  "date": "2026-11-17",
+  "day_window": {
+   "end": "2026-11-18T00:00:00+05:30",
+   "source": "local_midnight",
+   "start": "2026-11-17T00:00:00+05:30"
+  },
+  "hr_max_exceeded": false,
+  "incidental_strain": 0.6,
+  "is_calibrating": false,
+  "is_mock": false,
+  "label": "Moderate",
+  "load": 88.0,
+  "low_coverage": false,
+  "max_hr": 156.0,
+  "mode": "connected",
+  "params": {
+   "hr_max": 187.0,
+   "hr_max_source": "age_estimate",
+   "hr_rest": 55.0,
+   "hr_rest_source": "recovery",
+   "rhr_rejected_count": 0,
+   "sex": "m",
+   "sex_source": "profile",
+   "strain_l": 90
+  },
+  "peak_hr_sustained": null,
+  "sample_count": 1441,
+  "score_100": 62.4,
+  "score_21": 13.1,
+  "strain": 13.1,
+  "suggested_workouts": [],
+  "workout_strain": 87.4,
+  "workouts": [
+   {
+    "activity_name": "Run",
+    "avg_hr": 151.1,
+    "duration_min": 45.0,
+    "end": "2026-11-17T18:45:00+05:30",
+    "exercise_type": "RUNNING",
+    "load": 87.4,
+    "max_hr": 156.0,
+    "name": "Run",
+    "start": "2026-11-17T18:00:00+05:30",
+    "strain": 13.0,
+    "zone_minutes": {
+     "zone1": 1.0,
+     "zone2": 0.0,
+     "zone3": 0.0,
+     "zone4": 44.0,
+     "zone5": 0.0
+    }
+   }
+  ],
+  "zone_minutes": {
+   "zone1": 30.0,
+   "zone2": 0.0,
+   "zone3": 0.0,
+   "zone4": 44.0,
+   "zone5": 0.0
+  }
+ },
+ "strain_2026-11-18": {
+  "activity_zone_minutes": {
+   "zone1": 0.0,
+   "zone2": 0.0,
+   "zone3": 0.0,
+   "zone4": 0.0,
+   "zone5": 0.0
+  },
+  "age_is_default": false,
+  "age_missing": false,
+  "age_used": 30,
+  "analytics": {
+   "avg_strain_28d": 4.376913076131749,
+   "avg_strain_7d": 3.745062706030254,
+   "load_trend": null,
+   "strain_target": {
+    "high": 14,
+    "low": 10,
+    "status": "under"
+   }
+  },
+  "avg_hr": 66.2,
+  "calibrating": false,
+  "counted_minutes": 1440.0,
+  "coverage": 1.0,
+  "date": "2026-11-18",
+  "day_window": {
+   "end": "2026-11-19T00:00:00+05:30",
+   "source": "local_midnight",
+   "start": "2026-11-18T00:00:00+05:30"
+  },
+  "hr_max_exceeded": false,
+  "incidental_strain": 0.0,
+  "is_calibrating": false,
+  "is_mock": false,
+  "label": "Light",
+  "load": 0.0,
+  "low_coverage": false,
+  "max_hr": 104.0,
+  "mode": "connected",
+  "params": {
+   "hr_max": 187.0,
+   "hr_max_source": "age_estimate",
+   "hr_rest": 55.0,
+   "hr_rest_source": "recovery",
+   "rhr_rejected_count": 0,
+   "sex": "m",
+   "sex_source": "profile",
+   "strain_l": 90
+  },
+  "peak_hr_sustained": null,
+  "sample_count": 1441,
+  "score_100": 0.0,
+  "score_21": 0.0,
+  "strain": 0.0,
+  "suggested_workouts": [],
+  "workout_strain": 0.0,
+  "workouts": [],
+  "zone_minutes": {
+   "zone1": 28.0,
+   "zone2": 0.0,
+   "zone3": 0.0,
+   "zone4": 0.0,
+   "zone5": 0.0
+  }
+ },
+ "strain_2026-11-19": {
+  "activity_zone_minutes": {
+   "zone1": 0.0,
+   "zone2": 0.0,
+   "zone3": 0.0,
+   "zone4": 0.0,
+   "zone5": 0.0
+  },
+  "age_is_default": false,
+  "age_missing": false,
+  "age_used": 30,
+  "analytics": {
+   "avg_strain_28d": 4.040227454890845,
+   "avg_strain_7d": 3.745062706030254,
+   "load_trend": null,
+   "strain_target": {
+    "high": 14,
+    "low": 10,
+    "status": "under"
+   }
+  },
+  "avg_hr": 66.0,
+  "calibrating": false,
+  "counted_minutes": 1440.0,
+  "coverage": 1.0,
+  "date": "2026-11-19",
+  "day_window": {
+   "end": "2026-11-20T00:00:00+05:30",
+   "source": "local_midnight",
+   "start": "2026-11-19T00:00:00+05:30"
+  },
+  "hr_max_exceeded": false,
+  "incidental_strain": 0.0,
+  "is_calibrating": false,
+  "is_mock": false,
+  "label": "Light",
+  "load": 0.0,
+  "low_coverage": false,
+  "max_hr": 104.0,
+  "mode": "connected",
+  "params": {
+   "hr_max": 187.0,
+   "hr_max_source": "age_estimate",
+   "hr_rest": 55.0,
+   "hr_rest_source": "recovery",
+   "rhr_rejected_count": 0,
+   "sex": "m",
+   "sex_source": "profile",
+   "strain_l": 90
+  },
+  "peak_hr_sustained": null,
+  "sample_count": 1441,
+  "score_100": 0.0,
+  "score_21": 0.0,
+  "strain": 0.0,
+  "suggested_workouts": [],
+  "workout_strain": 0.0,
+  "workouts": [],
+  "zone_minutes": {
+   "zone1": 28.0,
+   "zone2": 0.0,
+   "zone3": 0.0,
+   "zone4": 0.0,
+   "zone5": 0.0
+  }
+ },
+ "strain_2026-11-20": {
+  "activity_zone_minutes": null,
+  "age_is_default": false,
+  "age_missing": false,
+  "age_used": 30,
+  "analytics": {
+   "avg_strain_28d": 3.751639779541499,
+   "avg_strain_7d": 3.745062706030254,
+   "load_trend": null,
+   "strain_target": {
+    "high": 10,
+    "low": 4,
+    "status": "under"
+   }
+  },
+  "avg_hr": 64.3,
+  "calibrating": false,
+  "counted_minutes": 778.0,
+  "coverage": 0.5402777777777777,
+  "date": "2026-11-20",
+  "day_window": {
+   "end": "2026-11-21T00:00:00+05:30",
+   "source": "local_midnight",
+   "start": "2026-11-20T00:00:00+05:30"
+  },
+  "hr_max_exceeded": false,
+  "incidental_strain": 0.0,
+  "is_calibrating": false,
+  "is_mock": false,
+  "label": "Light",
+  "load": 0.0,
+  "low_coverage": true,
+  "max_hr": 104.0,
+  "mode": "connected",
+  "params": {
+   "hr_max": 187.0,
+   "hr_max_source": "age_estimate",
+   "hr_rest": 55.0,
+   "hr_rest_source": "recovery",
+   "rhr_rejected_count": 0,
+   "sex": "m",
+   "sex_source": "profile",
+   "strain_l": 90
+  },
+  "peak_hr_sustained": null,
+  "sample_count": 780,
+  "score_100": 0.0,
+  "score_21": 0.0,
+  "strain": 0.0,
+  "suggested_workouts": [],
+  "workout_strain": 0.0,
+  "workouts": [],
+  "zone_minutes": {
+   "zone1": 28.0,
+   "zone2": 0.0,
+   "zone3": 0.0,
+   "zone4": 0.0,
+   "zone5": 0.0
+  }
+ },
+ "strain_analytics_W": {
+  "current": {
+   "activity_zone_minutes": null,
+   "age_is_default": false,
+   "age_missing": false,
+   "age_used": 30,
+   "analytics": {
+    "avg_strain_28d": 3.751639779541499,
+    "avg_strain_7d": 3.745062706030254,
+    "load_trend": null,
+    "strain_target": {
+     "high": 10,
+     "low": 4,
+     "status": "under"
+    }
+   },
+   "avg_hr": 64.3,
+   "calibrating": false,
+   "counted_minutes": 778.0,
+   "coverage": 0.5402777777777777,
+   "date": "2026-11-20",
+   "day_window": {
+    "end": "2026-11-21T00:00:00+05:30",
+    "source": "local_midnight",
+    "start": "2026-11-20T00:00:00+05:30"
+   },
+   "hr_max_exceeded": false,
+   "incidental_strain": 0.0,
+   "is_calibrating": false,
+   "is_mock": false,
+   "label": "Light",
+   "load": 0.0,
+   "low_coverage": true,
+   "max_hr": 104.0,
+   "mode": "connected",
+   "params": {
+    "hr_max": 187.0,
+    "hr_max_source": "age_estimate",
+    "hr_rest": 55.0,
+    "hr_rest_source": "recovery",
+    "rhr_rejected_count": 0,
+    "sex": "m",
+    "sex_source": "profile",
+    "strain_l": 90
+   },
+   "peak_hr_sustained": null,
+   "sample_count": 780,
+   "score_100": 0.0,
+   "score_21": 0.0,
+   "strain": 0.0,
+   "suggested_workouts": [],
+   "workout_strain": 0.0,
+   "workouts": [],
+   "zone_minutes": {
+    "zone1": 28.0,
+    "zone2": 0.0,
+    "zone3": 0.0,
+    "zone4": 0.0,
+    "zone5": 0.0
+   }
+  },
+  "date": "2026-11-20",
+  "days": [
+   {
+    "activities": [
+     {
+      "end": "2026-11-14T18:45:00+05:30",
+      "exercise_type": "RUNNING",
+      "id": "f686b8f9b60c5c1c7ba2",
+      "minutes": 44.0,
+      "name": "Run",
+      "start": "2026-11-14T18:00:00+05:30",
+      "strain": 13.0
+     }
+    ],
+    "coverage": 1.0,
+    "date": "2026-11-14",
+    "load": 88.1,
+    "low_coverage": false,
+    "score": 13.1,
+    "steps": 6551,
+    "strength_activities": {},
+    "strength_minutes": 0,
+    "zones": {
+     "zone1": 1.0,
+     "zone2": 0.0,
+     "zone3": 0.0,
+     "zone4": 44.0,
+     "zone5": 0.0
+    }
+   },
+   {
+    "activities": [],
+    "coverage": 1.0,
+    "date": "2026-11-15",
+    "load": 0.0,
+    "low_coverage": false,
+    "score": 0.0,
+    "steps": 7528,
+    "strength_activities": {},
+    "strength_minutes": 0,
+    "zones": {
+     "zone1": 0.0,
+     "zone2": 0.0,
+     "zone3": 0.0,
+     "zone4": 0.0,
+     "zone5": 0.0
+    }
+   },
+   {
+    "activities": [],
+    "coverage": 0.9159722222222222,
+    "date": "2026-11-16",
+    "load": 0.0,
+    "low_coverage": false,
+    "score": 0.0,
+    "steps": 8505,
+    "strength_activities": {},
+    "strength_minutes": 0,
+    "zones": {
+     "zone1": 0.0,
+     "zone2": 0.0,
+     "zone3": 0.0,
+     "zone4": 0.0,
+     "zone5": 0.0
+    }
+   },
+   {
+    "activities": [
+     {
+      "end": "2026-11-17T18:45:00+05:30",
+      "exercise_type": "RUNNING",
+      "id": "4affb55883dcfd273ce8",
+      "minutes": 44.0,
+      "name": "Run",
+      "start": "2026-11-17T18:00:00+05:30",
+      "strain": 13.0
+     }
+    ],
+    "coverage": 1.0,
+    "date": "2026-11-17",
+    "load": 88.0,
+    "low_coverage": false,
+    "score": 13.1,
+    "steps": 9482,
+    "strength_activities": {},
+    "strength_minutes": 0,
+    "zones": {
+     "zone1": 1.0,
+     "zone2": 0.0,
+     "zone3": 0.0,
+     "zone4": 44.0,
+     "zone5": 0.0
+    }
+   },
+   {
+    "activities": [],
+    "coverage": 1.0,
+    "date": "2026-11-18",
+    "load": 0.0,
+    "low_coverage": false,
+    "score": 0.0,
+    "steps": 10459,
+    "strength_activities": {},
+    "strength_minutes": 0,
+    "zones": {
+     "zone1": 0.0,
+     "zone2": 0.0,
+     "zone3": 0.0,
+     "zone4": 0.0,
+     "zone5": 0.0
+    }
+   },
+   {
+    "activities": [],
+    "coverage": 1.0,
+    "date": "2026-11-19",
+    "load": 0.0,
+    "low_coverage": false,
+    "score": 0.0,
+    "steps": 5436,
+    "strength_activities": {},
+    "strength_minutes": 0,
+    "zones": {
+     "zone1": 0.0,
+     "zone2": 0.0,
+     "zone3": 0.0,
+     "zone4": 0.0,
+     "zone5": 0.0
+    }
+   },
+   {
+    "activities": [
+     {
+      "end": "2026-11-20T18:45:00+05:30",
+      "exercise_type": "RUNNING",
+      "id": "d7980e0131369e156433",
+      "minutes": 44.0,
+      "name": "Run",
+      "start": "2026-11-20T18:00:00+05:30",
+      "strain": null
+     }
+    ],
+    "coverage": 0.5402777777777777,
+    "date": "2026-11-20",
+    "load": 0.0,
+    "low_coverage": true,
+    "score": 0.0,
+    "steps": 6413,
+    "strength_activities": {},
+    "strength_minutes": 0,
+    "zones": null
+   }
+  ],
+  "is_mock": false,
+  "previous_days": [
+   {
+    "activities": [],
+    "coverage": 1.0,
+    "date": "2026-11-07",
+    "load": 0.0,
+    "low_coverage": false,
+    "score": 0.0,
+    "steps": 5712,
+    "strength_activities": {},
+    "strength_minutes": 0,
+    "zones": {
+     "zone1": 0.0,
+     "zone2": 0.0,
+     "zone3": 0.0,
+     "zone4": 0.0,
+     "zone5": 0.0
+    }
+   },
+   {
+    "activities": [
+     {
+      "end": "2026-11-08T18:45:00+05:30",
+      "exercise_type": "RUNNING",
+      "id": "3c27b3d594c1e5b5afec",
+      "minutes": 44.0,
+      "name": "Run",
+      "start": "2026-11-08T18:00:00+05:30",
+      "strain": 13.1
+     }
+    ],
+    "coverage": 0.9159722222222222,
+    "date": "2026-11-08",
+    "load": 88.7,
+    "low_coverage": false,
+    "score": 13.1,
+    "steps": 6689,
+    "strength_activities": {},
+    "strength_minutes": 0,
+    "zones": {
+     "zone1": 1.0,
+     "zone2": 0.0,
+     "zone3": 0.0,
+     "zone4": 44.0,
+     "zone5": 0.0
+    }
+   },
+   {
+    "activities": [],
+    "coverage": 1.0,
+    "date": "2026-11-09",
+    "load": 0.0,
+    "low_coverage": false,
+    "score": 0.0,
+    "steps": 7666,
+    "strength_activities": {},
+    "strength_minutes": 0,
+    "zones": {
+     "zone1": 0.0,
+     "zone2": 0.0,
+     "zone3": 0.0,
+     "zone4": 0.0,
+     "zone5": 0.0
+    }
+   },
+   {
+    "activities": [],
+    "coverage": 1.0,
+    "date": "2026-11-10",
+    "load": 0.0,
+    "low_coverage": false,
+    "score": 0.0,
+    "steps": 8643,
+    "strength_activities": {},
+    "strength_minutes": 0,
+    "zones": {
+     "zone1": 0.0,
+     "zone2": 0.0,
+     "zone3": 0.0,
+     "zone4": 0.0,
+     "zone5": 0.0
+    }
+   },
+   {
+    "activities": [
+     {
+      "end": "2026-11-11T18:45:00+05:30",
+      "exercise_type": "RUNNING",
+      "id": "e7825c9d0f5c730edbcf",
+      "minutes": 44.0,
+      "name": "Run",
+      "start": "2026-11-11T18:00:00+05:30",
+      "strain": 13.0
+     }
+    ],
+    "coverage": 1.0,
+    "date": "2026-11-11",
+    "load": 88.5,
+    "low_coverage": false,
+    "score": 13.1,
+    "steps": 9620,
+    "strength_activities": {},
+    "strength_minutes": 0,
+    "zones": {
+     "zone1": 1.0,
+     "zone2": 0.0,
+     "zone3": 0.0,
+     "zone4": 44.0,
+     "zone5": 0.0
+    }
+   },
+   {
+    "activities": [],
+    "coverage": 0.9159722222222222,
+    "date": "2026-11-12",
+    "load": 0.0,
+    "low_coverage": false,
+    "score": 0.0,
+    "steps": 10597,
+    "strength_activities": {},
+    "strength_minutes": 0,
+    "zones": {
+     "zone1": 0.0,
+     "zone2": 0.0,
+     "zone3": 0.0,
+     "zone4": 0.0,
+     "zone5": 0.0
+    }
+   },
+   {
+    "activities": [],
+    "coverage": 1.0,
+    "date": "2026-11-13",
+    "load": 0.0,
+    "low_coverage": false,
+    "score": 0.0,
+    "steps": 5574,
+    "strength_activities": {},
+    "strength_minutes": 0,
+    "zones": {
+     "zone1": 0.0,
+     "zone2": 0.0,
+     "zone3": 0.0,
+     "zone4": 0.0,
+     "zone5": 0.0
+    }
+   }
+  ],
+  "previous_range_end": "2026-11-13",
+  "previous_range_start": "2026-11-07",
+  "prior_30_day_averages": {
+   "steps": 8069.5,
+   "strain": 4.038461538461538,
+   "strength": 0,
+   "zones_1_3": 0.16666666666666666,
+   "zones_4_5": 7.333333333333333
+  },
+  "range_end": "2026-11-20",
+  "range_start": "2026-11-14",
+  "timeframe": "W",
+  "today": "2026-11-20"
+ },
+ "training_load": {
+  "current": null,
+  "date": "2026-11-20",
+  "days": [
+   {
+    "date": "2026-10-24",
+    "load": null,
+    "usual_week_load": null,
+    "week_load": null
+   },
+   {
+    "date": "2026-10-25",
+    "load": null,
+    "usual_week_load": null,
+    "week_load": null
+   },
+   {
+    "date": "2026-10-26",
+    "load": null,
+    "usual_week_load": null,
+    "week_load": null
+   },
+   {
+    "date": "2026-10-27",
+    "load": null,
+    "usual_week_load": null,
+    "week_load": null
+   },
+   {
+    "date": "2026-10-28",
+    "load": null,
+    "usual_week_load": null,
+    "week_load": null
+   },
+   {
+    "date": "2026-10-29",
+    "load": null,
+    "usual_week_load": null,
+    "week_load": null
+   },
+   {
+    "date": "2026-10-30",
+    "load": null,
+    "usual_week_load": null,
+    "week_load": null
+   },
+   {
+    "date": "2026-10-31",
+    "load": null,
+    "usual_week_load": null,
+    "week_load": null
+   },
+   {
+    "date": "2026-11-01",
+    "load": null,
+    "usual_week_load": null,
+    "week_load": null
+   },
+   {
+    "date": "2026-11-02",
+    "load": null,
+    "usual_week_load": null,
+    "week_load": null
+   },
+   {
+    "date": "2026-11-03",
+    "load": null,
+    "usual_week_load": null,
+    "week_load": null
+   },
+   {
+    "date": "2026-11-04",
+    "load": null,
+    "usual_week_load": null,
+    "week_load": null
+   },
+   {
+    "date": "2026-11-05",
+    "load": null,
+    "usual_week_load": null,
+    "week_load": null
+   },
+   {
+    "date": "2026-11-06",
+    "load": null,
+    "usual_week_load": null,
+    "week_load": null
+   },
+   {
+    "date": "2026-11-07",
+    "load": 0.0,
+    "usual_week_load": null,
+    "week_load": null
+   },
+   {
+    "date": "2026-11-08",
+    "load": 270.0,
+    "usual_week_load": null,
+    "week_load": null
+   },
+   {
+    "date": "2026-11-09",
+    "load": 0.0,
+    "usual_week_load": null,
+    "week_load": null
+   },
+   {
+    "date": "2026-11-10",
+    "load": 0.0,
+    "usual_week_load": null,
+    "week_load": 472.5
+   },
+   {
+    "date": "2026-11-11",
+    "load": 270.0,
+    "usual_week_load": null,
+    "week_load": 756.0
+   },
+   {
+    "date": "2026-11-12",
+    "load": 0.0,
+    "usual_week_load": null,
+    "week_load": 630.0
+   },
+   {
+    "date": "2026-11-13",
+    "load": 0.0,
+    "usual_week_load": null,
+    "week_load": 540.0
+   },
+   {
+    "date": "2026-11-14",
+    "load": 270.0,
+    "usual_week_load": null,
+    "week_load": 810.0
+   },
+   {
+    "date": "2026-11-15",
+    "load": 0.0,
+    "usual_week_load": null,
+    "week_load": 540.0
+   },
+   {
+    "date": "2026-11-16",
+    "load": 0.0,
+    "usual_week_load": null,
+    "week_load": 540.0
+   },
+   {
+    "date": "2026-11-17",
+    "load": 270.0,
+    "usual_week_load": null,
+    "week_load": 810.0
+   },
+   {
+    "date": "2026-11-18",
+    "load": 0.0,
+    "usual_week_load": null,
+    "week_load": 540.0
+   },
+   {
+    "date": "2026-11-19",
+    "load": 0.0,
+    "usual_week_load": null,
+    "week_load": 540.0
+   },
+   {
+    "date": "2026-11-20",
+    "load": 0.0,
+    "usual_week_load": null,
+    "week_load": 540.0
+   }
+  ],
+  "is_mock": false,
+  "week_workouts": {
+   "estimated": 2,
+   "rated": 0
+  },
+  "worn_days": {
+   "usual": 7,
+   "week": 7
+  }
+ }
+}

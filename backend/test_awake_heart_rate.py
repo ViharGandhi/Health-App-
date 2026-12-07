@@ -9,6 +9,9 @@ import pytest
 from awake_heart_rate import calculate_awake_hr, collect_awake_hr, previous_awake_hr, read_baseline
 from sleepscore import SleepCalculator
 
+# The fake clients here are not Postgres; pulse's stored features use their defaults.
+pytestmark = pytest.mark.usefixtures('pulse_store_stub')
+
 DAY = date(2026, 10, 14)
 TZ = ZoneInfo('Asia/Calcutta')
 

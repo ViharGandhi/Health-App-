@@ -13,6 +13,10 @@ from main import app
 from mock_sleep_stage_ranges import mock_stage_points
 from sleep_analytics import sleep_observations, build_sleep_analytics
 from sleep_need_inputs import SleepNeedInputs
+import pytest
+
+# The fake clients here are not Postgres; pulse's stored features use their defaults.
+pytestmark = pytest.mark.usefixtures('pulse_store_stub')
 
 
 DAY = date(2026, 10, 4)
@@ -122,7 +126,8 @@ class SleepAnalyticsTests(unittest.TestCase):
             client = TestClient(app)
             result = client.get('/api/sleep/analytics', headers={'X-User-Date': day.isoformat()}).json()
             self.assertEqual(result['days'][-1]['performance'], 81)
-            self.assertEqual(result['days'][-1]['need_minutes'], 484)
+            # pulse's need (pulse_store_stub: no stored nights, so its 8.0 h default), not the inputs above.
+            self.assertEqual(result['days'][-1]['need_minutes'], 480)
             self.assertIsNone(result['days'][-2].get('performance'))
             current.sleep_end = '11:59 PM'
             mismatch = client.get('/api/sleep/analytics', headers={'X-User-Date': day.isoformat()}).json()

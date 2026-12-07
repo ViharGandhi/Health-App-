@@ -16,6 +16,10 @@ from sleep_stress import (
 from sleep_stress_pipeline import save_night, saved_night
 from reader_testing import serve_reader
 from health_reader import HealthReader
+import pytest
+
+# The fake clients here are not Postgres; pulse's stored features use their defaults.
+pytestmark = pytest.mark.usefixtures('pulse_store_stub')
 
 
 UTC = timezone.utc

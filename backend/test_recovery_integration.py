@@ -11,6 +11,10 @@ from mock_data import get_mock_dashboard
 from mock_recovery import MockRecoveryClient, SCENARIOS
 from sleep_need_inputs import SleepNeedInputs
 from reader_testing import serve_reader
+import pytest
+
+# The fake clients here are not Postgres; pulse's stored features use their defaults.
+pytestmark = pytest.mark.usefixtures('pulse_store_stub')
 
 
 DAY = date(2026, 9, 30)

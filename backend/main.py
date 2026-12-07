@@ -60,6 +60,8 @@ from sleep_efficiency import SleepEfficiencyCalculator
 from auth import router as auth_router, get_session, get_valid_access_token, set_session, COOKIE_NAME
 from sync.api import router as sync_router
 import pg_source
+import pulse_days
+import pulse_scoring
 from pg_source import PostgresHealthClient
 from health_reader import HealthReader
 import user_profile
@@ -69,7 +71,7 @@ from sleep_stress import summarize_nights
 from mock_sleep_stress import mock_sleep_stress_history
 from mock_sleep_stage_ranges import mock_stage_ranges, mock_stage_points
 from sleep_heart_rate import select_sleep, build_sleep_heart_rate, mock_sleep_heart_rate_points
-from sleep_analytics import sleep_observations, build_sleep_analytics, timing_records, demo_sleep_need_inputs
+from sleep_analytics import sleep_observations, build_sleep_analytics, timing_records, demo_sleep_need_inputs, observation_sri
 from sleep_need import SleepNeedResult, format_sleep_minutes
 from sleep_need_inputs import SleepNeedInputs, need_components
 from sleep_vitals import load_sleep_vitals, sleep_vitals
@@ -219,6 +221,11 @@ def _client_day(request: Request) -> date:
         except ValueError:
             raise HTTPException(status_code=400, detail="Invalid X-User-Date")
     return datetime.now(_client_timezone(request)).date()
+
+
+def _real_today(tz) -> date:
+    """The current date in `tz` (X-User-Date is the day being viewed, not necessarily today)."""
+    return datetime.now(tz).date()
 
 
 def _client_timezone(request: Request):
@@ -627,6 +634,13 @@ async def _compute_real_recovery(
     )
 
 
+async def _sleep_screen_need(client, day: date, age: Optional[int]) -> tuple[SleepNeedResult, SleepNeedResult]:
+    """The Sleep screen's need and debt: pulse's (pulse_days.sleep_debt), for the night ending on `day` and for
+    tonight. Recovery keeps its own need (_recovery_sleep_need)."""
+    debt = await pulse_days.sleep_debt(client, day, age)
+    return pulse_days.need_result(debt), pulse_days.need_result(debt, tonight=True)
+
+
 async def _recovery_sleep_need(client: HealthReader, today: date, age: Optional[int]) -> SleepNeedResult | None:
     """Share Sleep's fetched history, using only inputs before last night's sleep."""
     inputs = await _load_sleep_need_inputs(client, today, age, include_today=False)
@@ -712,13 +726,11 @@ async def dashboard(request: Request, response: Response):
     client = _health_client(token, request)
     today = _client_day(request)
     age = _client_age(request)
-    yesterday = today - timedelta(days=1)
 
-    # Compute in dependency order: strain(yesterday) → sleep → recovery
-    inputs = await _load_sleep_need_inputs(client, today, age)
-    sleep   = await _compute_real_sleep(client, today, inputs.for_tonight(yesterday), age)
-    tonight = inputs.for_tonight(today)
-    sleep.tonight_sleep_need = asdict(tonight) if tonight else None
+    # Sleep uses pulse's need and debt; Recovery computes its own sleep need.
+    need, tonight = await _sleep_screen_need(client, today, age)
+    sleep   = await _compute_real_sleep(client, today, need, age)
+    sleep.tonight_sleep_need = asdict(tonight)
     strain  = await _compute_real_strain(client, today, age)
     recovery = await _compute_connected_recovery(client, today, age)
 
@@ -768,17 +780,19 @@ async def recovery_analytics_endpoint(request: Request, response: Response,
     client = _health_client(token, request)
     age = _client_age(request)
     sleep_start = min(previous_start, end - timedelta(days=30))
-    history, records, need = await asyncio.gather(
+    history, records, need, (sleep_need, _) = await asyncio.gather(
         client.get_health_history(start, end, VITALS),
         client._sleep_records(sleep_start, end),
         _recovery_sleep_need(client, end, age),
+        _sleep_screen_need(client, end, age),
     )
     night = next((record for record in records if record["date"] == end), None)
     current = await _recovery_response(client, end, history, night, need, age)
     sleeps = []
     for record in records:
         performance = None
-        if record is night and need and record["sleep_duration_available"]:
+        # The night's sleep performance (the Home Sleep ring) uses the Sleep screen's (pulse's) need.
+        if record is night and record["sleep_duration_available"]:
             data = SleepData(record["total_duration"], record["deep_sleep_duration"], record["rem_sleep_duration"],
                              record["core_sleep_duration"], record["awake_duration"], record["in_bed_duration"],
                              record["sleep_start_time"], record["sleep_end_time"], record["interruption_count"],
@@ -786,7 +800,7 @@ async def recovery_analytics_endpoint(request: Request, response: Response,
             vitals = sleep_vitals(history, end, age)
             from awake_heart_rate import previous_awake_hr
             awake_baseline = await previous_awake_hr(client, end)
-            performance = round(SleepCalculator.calculate_score(data, need.total_need_min / 60,
+            performance = round(SleepCalculator.calculate_score(data, sleep_need.total_need_min / 60,
                            sleeping_hrv=vitals['hrv'], sleeping_hr=vitals['rhr'],
                            waking_hr=awake_baseline.get('value') if awake_baseline else None,
                            hrv_baseline=vitals['hrv_baseline'], sleeping_hr_baseline=vitals['rhr_baseline'],
@@ -808,11 +822,9 @@ async def sleep_endpoint(request: Request, response: Response):
     client = _health_client(token, request)
     today = _client_day(request)
     age = _client_age(request)
-    yesterday = today - timedelta(days=1)
-    inputs = await _load_sleep_need_inputs(client, today, age)
-    sleep = await _compute_real_sleep(client, today, inputs.for_tonight(yesterday), age)
-    tonight = inputs.for_tonight(today)
-    sleep.tonight_sleep_need = asdict(tonight) if tonight else None
+    need, tonight = await _sleep_screen_need(client, today, age)
+    sleep = await _compute_real_sleep(client, today, need, age)
+    sleep.tonight_sleep_need = asdict(tonight)
     return sleep
 
 
@@ -843,8 +855,8 @@ async def recalculate_awake_heart_rate(request: Request, response: Response, sle
     except ValueError as error:
         raise HTTPException(400, str(error)) from error
     age = _client_age(request)
-    inputs = await _load_sleep_need_inputs(client, target, age)
-    sleep = await _compute_real_sleep(client, target, inputs.for_tonight(target - timedelta(days=1)), age)
+    need, _ = await _sleep_screen_need(client, target, age)
+    sleep = await _compute_real_sleep(client, target, need, age)
     return {'awake_heart_rate': baseline, 'sleep': sleep.model_dump()}
 
 
@@ -883,9 +895,14 @@ async def sleep_analytics_endpoint(request: Request, response: Response, timefra
         client = _health_client(token, request)
         points = await client.get_sleep_stage_points(history_start, today)
     nights = sleep_observations(points, today, is_mock=not token)
-    inputs = (await _load_sleep_need_inputs(client, today, _client_age(request)) if token
-              else demo_sleep_need_inputs(nights, today, _demo_dashboard(request).strain.score_100))
-    need = inputs.for_tonight(today - timedelta(days=1))
+    if token:
+        need, tonight = await _sleep_screen_need(client, today, _client_age(request))
+        sri = await pulse_days.sri_by_day(client, client.strain_timezone, history_start, today)
+        consistency = {day.isoformat(): value for day, value in sri.items()}
+    else:
+        inputs = demo_sleep_need_inputs(nights, today, _demo_dashboard(request).strain.score_100)
+        need, tonight = inputs.for_tonight(today - timedelta(days=1)), inputs.for_tonight(today)
+        consistency = None
     if token and need and nights and nights[-1]["date"] == today.isoformat() and nights[-1]["status"] == "ok":
         current = await _compute_real_sleep(client, today, need, _client_age(request))
         # Only attach the current algorithm result when its period matches this identified sleep.
@@ -897,8 +914,7 @@ async def sleep_analytics_endpoint(request: Request, response: Response, timefra
                              components_available=current.components_available,
                              defaulted_components=current.defaulted_components,
                              component_coverage=current.component_coverage, partial=current.partial)
-    result = build_sleep_analytics(nights, today, timeframe, not token)
-    tonight = inputs.for_tonight(today)
+    result = build_sleep_analytics(nights, today, timeframe, not token, sri=consistency)
     result["tonight_sleep_need"] = asdict(tonight) if tonight else None
     return result
 
@@ -940,8 +956,12 @@ async def home_metrics_endpoint(request: Request, response: Response, demo: bool
     activities = [activity_summary(s, current) for s in sorted(sessions, key=lambda s: s['start'])
                   if s['end'] >= current['day_window']['start'] and s['start'] <= current['day_window']['end']]
     health = health.model_dump() if hasattr(health, 'model_dump') else health
+    # pulse's wear streak, as of the user's real today; past days show none (the header hides it, as pulse does).
+    streak = (None if is_mock or day != _real_today(client.strain_timezone)
+              else await pulse_days.wear_streak(client, client.strain_timezone, day))
     return {'is_mock': is_mock, 'date': str(day), 'strain': snapshots[day].model_dump(mode='json'),
-            'activities': activities, 'rows': dashboard_rows(sleep, health, values, sessions, steps, snapshots, day)}
+            'activities': activities, 'rows': dashboard_rows(sleep, health, values, sessions, steps, snapshots, day),
+            'wear_streak': streak}
 
 
 @app.get('/api/stress')
@@ -1077,7 +1097,12 @@ async def strain_analytics_endpoint(
         _, sessions, _, _ = inputs
     history = [strain_day(day, [], sessions, strain_response(value, values, current.mode, age, config=STRAIN_CONFIG), steps.get(day))
                for day, value in values.items()]
-    return build_strain_analytics(history, current, start, end, timeframe, metric, is_mock, today)
+    result = build_strain_analytics(history, current, start, end, timeframe, metric, is_mock, today)
+    if metric == "steps":
+        # pulse's 7,000-step goal: the current run, the longest over a year and days met of the last 30.
+        goal_steps = steps if is_mock else await client.get_daily_steps(end - timedelta(days=2 * pulse_scoring.STEP_SPAN - 1), end)
+        result["steps_goal"] = pulse_scoring.steps_goal(goal_steps, end, end == _real_today(_client_timezone(request)))
+    return result
 
 
 @app.get("/api/training-load")
@@ -1190,14 +1215,18 @@ async def sleep_consistency_score_endpoint(
     if not token:
         start = range_start(today, timeframe)
         previous_start = range_start(start - timedelta(days=1), timeframe)
-        points = mock_stage_points(today, (today - previous_start).days + 5)
-        records = timing_records(sleep_observations(points, today, is_mock=True))
-        return build_consistency_scores(records, today, timeframe, True)
+        # Seven nights before the first day: its Sleep Regularity Index window.
+        points = mock_stage_points(today, (today - previous_start).days + 8)
+        observations = sleep_observations(points, today, is_mock=True)
+        sri = {date.fromisoformat(day): value for day, value in observation_sri(observations).items()}
+        return build_consistency_scores(timing_records(observations), today, timeframe, True, sri)
     start = range_start(today, timeframe)
     previous_start = range_start(start - timedelta(days=1), timeframe)
     client = _health_client(token, request)
-    history = await client.get_main_sleep_timing_history(previous_start - timedelta(days=4), today)
-    return build_consistency_scores(history, today, timeframe, False)
+    history, sri = await asyncio.gather(
+        client.get_main_sleep_timing_history(previous_start - timedelta(days=4), today),
+        pulse_days.sri_by_day(client, client.strain_timezone, previous_start, today))
+    return build_consistency_scores(history, today, timeframe, False, sri)
 
 
 @app.get("/api/sleep/efficiency", response_model=SleepTrendResponse)

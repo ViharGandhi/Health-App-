@@ -8,6 +8,9 @@ from health_reader import HealthReader
 from main import app
 from reader_testing import serve_reader
 
+# The fake clients here are not Postgres; pulse's stored features use their defaults.
+pytestmark = pytest.mark.usefixtures('pulse_store_stub')
+
 
 @pytest.mark.parametrize('route,payload', [
     ('/api/health', {'dailyRestingHeartRate': {'date': {'year': 2026, 'month': 10, 'day': 7}, 'beatsPerMinute': 'junk'}}),

@@ -16,6 +16,8 @@ EXPECTED_TABLES = {
     'raw_payloads', 'steps_days', 'daily_values', 'health_records',
     # 0003_results
     'sleep_stage_sessions', 'sleep_stage_results', 'sleep_stress_results', 'sleep_stress_windows',
+    # 0004_pulse_days
+    'pulse_days', 'pulse_day_minutes',
 }
 
 
@@ -135,6 +137,9 @@ def insert_everything(pg, user):
         "VALUES (%(u)s, 's1', '2026-12-01', now(), 'v', '{}')",
         "INSERT INTO sleep_stress_windows (user_id, sleep_id, start_at, end_at, stage, ln_hrv, hr, minutes) "
         "VALUES (%(u)s, 's1', now(), now() + interval '5 minutes', 'light', 3.5, 60, 5)",
+        "INSERT INTO pulse_days (user_id, day, hr_count, hr_minutes_am, hr_minutes_pm, stress, params) "
+        "VALUES (%(u)s, '2026-12-01', 1, 1, 0, '{}', '{}')",
+        "INSERT INTO pulse_day_minutes (user_id, day, hr, stress) VALUES (%(u)s, '2026-12-01', '{60}', '{NULL}')",
     ]
     for statement in statements:
         pg.execute(statement, {'u': user})

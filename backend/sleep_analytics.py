@@ -1,12 +1,12 @@
 """Sleep cards from identifiable Google v4 main sleeps, with explicit missing values."""
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 import random
 
 from sleep_heart_rate import local_time, select_sleep
 from sleep_stage_ranges import adapt_google_sleep, stage_stats, instant
 from sleep_trends import range_start
-from sleep_consistency import SleepNight, score_main_sleep
+import pulse_scoring
 from sleepscore import SleepCalculator, SleepData
 from sleep_need_inputs import SleepNeedInputs, need_components
 from provider_payload import payload_boundary
@@ -107,16 +107,34 @@ def timing_records(observations: list[dict]) -> list[dict]:
             for n in observations if datetime.fromisoformat(n["onset_time"]) < datetime.fromisoformat(n["sleep_wake_time"])]
 
 
-def build_sleep_analytics(observations: list[dict], today: date, timeframe: str, is_mock: bool) -> dict:
+def observation_sri(observations: list[dict]) -> dict[str, float | None]:
+    """Demo: pulse's Sleep Regularity Index over the synthetic main sleeps. There is no heart rate to judge
+    coverage by, so every period counts as covered (sleepRegularityIndex's default)."""
+    by_day: dict[date, list] = {}
+    for n in observations:
+        by_day.setdefault(date.fromisoformat(n["date"]), []).append(
+            (datetime.fromisoformat(n["bed_time"]).timestamp(), datetime.fromisoformat(n["wake_time"]).timestamp()))
+    out = {}
+    for n in observations:
+        day, tz = date.fromisoformat(n["date"]), datetime.fromisoformat(n["wake_time"]).tzinfo
+        window_start = datetime.combine(day - timedelta(days=7), time.min, tzinfo=tz).timestamp() + 12 * 3600
+        out[n["date"]] = pulse_scoring.sleep_regularity_index(
+            [s for k in range(-7, 1) for s in by_day.get(day + timedelta(days=k), [])], window_start)
+    return out
+
+
+def build_sleep_analytics(observations: list[dict], today: date, timeframe: str, is_mock: bool,
+                          sri: dict[str, float | None] | None = None) -> dict:
+    """`sri`: the Sleep Regularity Index by wake date (pulse_days); None computes it from the observations (demo)."""
     observations = [dict(night) for night in observations]
     start = range_start(today, timeframe)
     previous_end = start - timedelta(days=1)
     previous_start = range_start(previous_end, timeframe)
-    records = timing_records(observations)
-    by_date = {r["date"]: SleepNight(r["date"], r["bed_time"], r["wake_time"]) for r in records}
+    sri = observation_sri(observations) if sri is None else sri
     for night in observations:
-        timing = by_date.get(date.fromisoformat(night["date"]))
-        night["consistency"] = score_main_sleep(timing, by_date).score if timing else None
+        # Sleep consistency is pulse's display value, max(0, SRI), shown for nights with a main sleep.
+        value = sri.get(night["date"])
+        night["consistency"] = pulse_scoring.sri_display(value) if value is not None else None
         need, asleep = night["need_minutes"], night["asleep_minutes"]
         night["hours_percentage"] = min(100, 100 * asleep / need) if need and asleep is not None else None
         night["restorative"] = night["deep_minutes"] + night["rem_minutes"] if night["deep_minutes"] is not None else None

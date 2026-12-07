@@ -75,3 +75,26 @@ The live adapter reads account-scoped Google storage and returns estimated HR-ba
 - Synthetic tests and an explicitly unvalidated estimate; no simultaneous WHOOP/Bevel comparison readings are available.
 - Official API recheck: Google lists `heart-rate-variability` and `daily-heart-rate-variability`, but no stress score in its data-type catalog. Its sleep guide explicitly describes sleep-only HRV collection. The legacy [Fitbit intraday HRV endpoint](https://dev.fitbit.com/build/reference/web-api/intraday/get-hrv-intraday-by-date/) likewise limits collection to sleep despite the word "intraday".
 - A fresh account audit was attempted through a temporary authenticated localhost service. The in-app browser blocked that navigation; no fresh provider result was obtained. The 274-record finding above remains a cache observation only.
+
+## Phase 4: pulse's HR-only model replaces the model above (2026-12)
+
+`/api/stress` now runs pulse's Stress Monitor (`src/core/algorithms/stress.ts`), ported in
+`pulse_scoring.py` and served by `stress_monitor.py` in the unchanged response shape:
+
+- Still mask: minutes with HR, no steps within ±2 minutes, outside sleep sessions and workouts.
+- Stage 1 per day: the P10 of the waking hours' (06–22) still-minute mean HR, for hours with ≥ 15
+  still minutes (the day aggregate).
+- Stage 2: the daytime baseline folds the earlier days' aggregates (`foldHistory`: valid 35–160 bpm,
+  spread floor 3, half-lives 14 / 21 days); usable from 4 valid days, then sigma = 1.253 × spread,
+  else the provisional 7.653 bpm. Each still minute scores 3 / (1 + exp(−1.5 (z − 1.5))); bands low < 1,
+  medium < 2, high ≥ 2.
+- Per-day results are stored once in `pulse_days` / `pulse_day_minutes` (migration 0004) when the
+  day's inputs are synced (18 h after the day ends, every sync cursor and a sleep-RHR run past it, in
+  the user's stored zone), only as a contiguous prefix; today and later days are computed per request
+  (60 s in-process cache). The same rows hold the SRI and the HR minutes for the wear streak.
+- Mapping into the old shape: HRV fields are 0 / false, `sleep_stress` is null (sleep is not scored),
+  `low_confidence` = provisional, `baseline_leaks` false, per-minute points only for the shown day,
+  unscored runs labelled sleep / workout or movement / missing HR / baseline building, latest withheld
+  as stale (> 15 min) only while the day runs. `timezone` is the request's zone.
+
+The evidence and limitations above still apply; the model remains unvalidated.
