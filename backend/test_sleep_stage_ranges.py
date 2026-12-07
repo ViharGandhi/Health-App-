@@ -1,31 +1,20 @@
 import asyncio
-import base64
-from contextlib import closing
 from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 import json
-from pathlib import Path
-import sqlite3
-import tempfile
-import time
 import unittest
 from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
-import httpx
-import tink
-from tink import signature
 
 from main import app
-from google_health_client import GoogleHealthClient
 from mock_sleep_stage_ranges import mock_stage_points, mock_stage_ranges
 from sleep_stage_ranges import (
     STAGES, StageRangeConfig, StageSegment, SleepNight, adapt_google_sleep, stage_stats,
     personal_ranges, score_stages,
 )
-from sleep_stage_store import SleepStageStore
-from sleep_stage_pipeline import sync_stage_ranges, run_stage_jobs
-from sleep_stage_webhooks import enqueue_sleep_notifications, verify_notification
+from sleep_stage_pipeline import results, save_sessions, sync_stage_ranges
+from reader_testing import serve_reader
 
 
 DAY = date(2026, 9, 30)
@@ -163,95 +152,69 @@ class StageRangeTests(unittest.TestCase):
         self.assertEqual(stage_stats(adapt_google_sleep(p))[0].total_minutes, 240)
 
 
-class StageStoreTests(unittest.TestCase):
-    def setUp(self):
-        self.directory = tempfile.TemporaryDirectory()
-        self.addCleanup(self.directory.cleanup)
-        self.store = SleepStageStore(Path(self.directory.name) / "ranges.sqlite3")
+def stage_user(pg, name='alice'):
+    return pg.execute('INSERT INTO users (google_health_user_id) VALUES (%s) RETURNING user_id', (name,)).fetchone()[0]
 
-    def observations(self):
-        return [(n, *stage_stats(n)) for n in [night(DAY-timedelta(days=i)) for i in range(8)]]
 
-    def test_idempotence_user_isolation_and_correction_cascades(self):
-        obs = self.observations()
-        self.store.sync("alice", obs, None, DAY)
-        before = self.store.results("alice", DAY, DAY)
-        self.store.sync("alice", obs, None, DAY)
-        self.assertEqual(before, self.store.results("alice", DAY, DAY))
-        self.assertEqual(self.store.results("bob", DAY, DAY), [])
-        changed = night(DAY-timedelta(days=1), (30, 300, 30, 120))
-        self.store.sync("alice", [(changed, *stage_stats(changed))], changed.night_date, changed.night_date)
-        after = self.store.results("alice", DAY, DAY)
-        self.assertNotEqual(before[0]["stages"]["light"]["range"]["center"], after[0]["stages"]["light"]["range"]["center"])
-        # A deletion also replaces a baseline night rather than counting it as zero.
-        self.store.sync("alice", [], changed.night_date, changed.night_date)
-        self.assertEqual(self.store.results("alice", DAY, DAY)[0]["nights_used"], 6)
+def observations():
+    return [(n, *stage_stats(n)) for n in [night(DAY-timedelta(days=i)) for i in range(8)]]
 
-    def test_longest_main_per_date_and_classic_excluded(self):
-        obs = self.observations()
-        extra = night(DAY, (30, 300, 90, 120), sleep_id="longest", main_sleep=None)
-        obs[0] = (replace(obs[0][0], main_sleep=None), obs[0][1], obs[0][2])
-        obs.append((extra, *stage_stats(extra)))
-        classic = night(DAY-timedelta(days=1), type="CLASSIC")
-        obs[1] = (classic, *stage_stats(classic))
-        nap = night(DAY, (0, 30, 0, 0), sleep_id="nap", nap=True)
-        obs.append((nap, *stage_stats(nap)))
-        self.store.sync("alice", obs, None, DAY)
-        result = self.store.results("alice", DAY, DAY)[0]
-        self.assertEqual(result["sleep_id"], "longest")
-        self.assertEqual(result["nights_used"], 6)
-        self.assertEqual(self.store.results("alice", classic.night_date, classic.night_date)[0]["status"], "stage_breakdown_unavailable")
 
-    def test_denominator_change_from_stored_minutes(self):
-        self.store.sync("alice", self.observations(), None, DAY)
-        self.store.sync("alice", [], DAY+timedelta(days=1), DAY+timedelta(days=1), StageRangeConfig(denominator="time_asleep"))
-        result = self.store.results("alice", DAY, DAY)[0]
-        self.assertIsNone(result["stages"]["awake"]["pct"])
-        self.assertAlmostEqual(result["stages"]["light"]["range"]["center"], 100*240/450)
+def test_idempotence_user_isolation_and_correction_cascades(pg):
+    alice, bob = stage_user(pg), stage_user(pg, 'bob')
+    obs = observations()
+    save_sessions(pg, alice, obs, None, DAY)
+    before = results(pg, alice, DAY, DAY)
+    save_sessions(pg, alice, obs, None, DAY)
+    assert before == results(pg, alice, DAY, DAY)  # unchanged results keep their computed_at
+    assert results(pg, bob, DAY, DAY) == []
+    changed = night(DAY-timedelta(days=1), (30, 300, 30, 120))
+    save_sessions(pg, alice, [(changed, *stage_stats(changed))], changed.night_date, changed.night_date)
+    after = results(pg, alice, DAY, DAY)
+    assert before[0]["stages"]["light"]["range"]["center"] != after[0]["stages"]["light"]["range"]["center"]
+    # A deletion also replaces a baseline night rather than counting it as zero.
+    save_sessions(pg, alice, [], changed.night_date, changed.night_date)
+    assert results(pg, alice, DAY, DAY)[0]["nights_used"] == 6
 
-    def test_notification_queue_deduplicates_and_keeps_update_during_worker(self):
-        payload = {"data": {"healthUserId": "alice", "dataType": "sleep", "operation": "UPSERT", "recordId": "sleep-1",
-                            "intervals": [{"civilIso8601TimeInterval": {"startTime": "2026-09-29T22:00:00", "endTime": "2026-09-30T06:00:00"}}]}}
-        enqueue_sleep_notifications([payload, payload], self.store)
-        jobs = self.store.jobs("alice")
-        self.assertEqual(len(jobs), 1)
-        key, _, _, revision = jobs[0]
-        enqueue_sleep_notifications(payload, self.store)
-        self.store.finish_job("alice", key, revision)
-        self.assertEqual(len(self.store.jobs("alice")), 1)
-        self.store.finish_job("alice", key, self.store.jobs("alice")[0][3])
-        self.assertEqual(self.store.jobs("alice"), [])
 
-    def test_pipeline_fetches_all_history_then_ten_day_backfill_and_retries_pending(self):
-        points = [raw(n) for n, _, _ in self.observations()]
-        client = type("Client", (), {"get_sleep_stage_points": AsyncMock(return_value=points)})()
-        result = asyncio.run(sync_stage_ranges(client, "alice", self.store, DAY, DAY))
-        self.assertEqual(result[0]["nights_used"], 7)
-        self.assertIsNone(client.get_sleep_stage_points.call_args.args[0])
-        points[0]["sleep"]["metadata"]["processed"] = False
-        self.store.enqueue("alice", "pending", DAY, DAY)
-        asyncio.run(run_stage_jobs(client, "alice", self.store))
-        self.assertEqual(client.get_sleep_stage_points.call_args.args[0], DAY-timedelta(days=9))
-        self.assertEqual(self.store.results("alice", DAY, DAY)[0]["status"], "stages_pending")
-        with closing(sqlite3.connect(self.store.path)) as conn:
-            self.assertEqual(conn.execute("SELECT attempts FROM sleep_stage_jobs").fetchone()[0], 1)
+def test_longest_main_per_date_and_classic_excluded(pg):
+    alice = stage_user(pg)
+    obs = observations()
+    extra = night(DAY, (30, 300, 90, 120), sleep_id="longest", main_sleep=None)
+    obs[0] = (replace(obs[0][0], main_sleep=None), obs[0][1], obs[0][2])
+    obs.append((extra, *stage_stats(extra)))
+    classic = night(DAY-timedelta(days=1), type="CLASSIC")
+    obs[1] = (classic, *stage_stats(classic))
+    nap = night(DAY, (0, 30, 0, 0), sleep_id="nap", nap=True)
+    obs.append((nap, *stage_stats(nap)))
+    save_sessions(pg, alice, obs, None, DAY)
+    result = results(pg, alice, DAY, DAY)[0]
+    assert result["sleep_id"] == "longest"
+    assert result["nights_used"] == 6
+    assert results(pg, alice, classic.night_date, classic.night_date)[0]["status"] == "stage_breakdown_unavailable"
+
+
+def test_denominator_change_from_stored_minutes(pg):
+    alice = stage_user(pg)
+    save_sessions(pg, alice, observations(), None, DAY)
+    save_sessions(pg, alice, [], DAY+timedelta(days=1), DAY+timedelta(days=1), StageRangeConfig(denominator="time_asleep"))
+    result = results(pg, alice, DAY, DAY)[0]
+    assert result["stages"]["awake"]["pct"] is None
+    assert abs(result["stages"]["light"]["range"]["center"] - 100*240/450) < 1e-9
+
+
+def test_pipeline_rereads_all_history_and_marks_pending_nights(pg):
+    points = [raw(n) for n, _, _ in observations()]
+    client = type("Client", (), {"get_sleep_stage_points": AsyncMock(return_value=points), "user_id": stage_user(pg)})()
+    result = asyncio.run(sync_stage_ranges(client, DAY, DAY))
+    assert result[0]["nights_used"] == 7
+    assert client.get_sleep_stage_points.call_args.args[0] is None
+    points[0]["sleep"]["metadata"]["processed"] = False
+    assert asyncio.run(sync_stage_ranges(client, DAY, DAY))[0]["status"] == "stages_pending"
+    assert client.get_sleep_stage_points.call_args.args[0] is None
 
 
 class StageApiTests(unittest.TestCase):
-    def test_pagination_list_without_unsupported_sleep_source_family(self):
-        requests = []
-        def respond(request):
-            requests.append(request)
-            return httpx.Response(200, json={"dataPoints": [{"name": "first" if len(requests)==1 else "second"}],
-                                             "nextPageToken": "next" if len(requests)==1 else ""})
-        client = httpx.AsyncClient(transport=httpx.MockTransport(respond))
-        with patch("google_health_client.httpx.AsyncClient", return_value=client):
-            data = asyncio.run(GoogleHealthClient("secret").get_sleep_stage_points(None, DAY))
-        self.assertEqual(len(data), 2)
-        self.assertEqual(requests[0].url.path, "/v4/users/me/dataTypes/sleep/dataPoints")
-        self.assertNotIn("dataSourceFamily", requests[0].url.params)
-        self.assertEqual(requests[1].url.params["pageToken"], "next")
-
     def test_mixed_mock_endpoint_and_expired_token(self):
         data = TestClient(app).get("/api/sleep/stages/typical-ranges?days=30", headers={"X-User-Date": DAY.isoformat()}).json()
         self.assertTrue(data["is_mock"])
@@ -263,59 +226,17 @@ class StageApiTests(unittest.TestCase):
         with patch("main.get_session", return_value={"expired": True}), patch("main._get_token", new=AsyncMock(return_value=None)):
             self.assertEqual(TestClient(app).get("/api/sleep/stages/typical-ranges").status_code, 401)
 
-    def test_connected_endpoint_uses_scoped_store_and_real_adapter(self):
-        points = [raw(night(DAY-timedelta(days=i))) for i in range(8)]
-        source = type("Client", (), {"get_sleep_stage_points": AsyncMock(return_value=points),
-                                     "account_key": "alice",
-                                     "get_health_user_id": AsyncMock(return_value="alice")})()
-        with tempfile.TemporaryDirectory() as directory:
-            store = SleepStageStore(Path(directory)/"connected.sqlite3")
-            with patch("main._get_token", new=AsyncMock(return_value="connected")), \
-                 patch("main.GoogleHealthClient", return_value=source), patch("main.stage_store", return_value=store):
-                response = TestClient(app).get("/api/sleep/stages/typical-ranges?days=1", headers={"X-User-Date": DAY.isoformat()})
-            self.assertEqual(response.status_code, 200)
-            data = response.json()
-            self.assertFalse(data["is_mock"])
-            self.assertEqual(data["nights"][0]["nights_used"], 7)
-            self.assertEqual(store.results("bob", DAY, DAY), [])
 
-    def test_signature_verification_and_tampering(self):
-        signature.register()
-        private = tink.new_keyset_handle(signature.signature_key_templates.ECDSA_P256)
-        body = b'{"data":{"dataType":"sleep"}}'
-        sig = private.primitive(signature.PublicKeySign).sign(body)
-        verifier = private.public_keyset_handle().primitive(signature.PublicKeyVerify)
-        with patch("sleep_stage_webhooks._verifier", verifier), patch("sleep_stage_webhooks._keyset_loaded_at", time.monotonic()):
-            asyncio.run(verify_notification(body, base64.b64encode(sig).decode()))
-        keys = tink.json_proto_keyset_format.serialize_without_secret(private.public_keyset_handle())
-        client = httpx.AsyncClient(transport=httpx.MockTransport(lambda req: httpx.Response(200, text=keys)))
-        with patch("sleep_stage_webhooks._verifier", None), patch("sleep_stage_webhooks.httpx.AsyncClient", return_value=client):
-            asyncio.run(verify_notification(body, base64.b64encode(sig).decode()))
-        # Both attempts see the same trusted verifier; altered bytes fail.
-        client = httpx.AsyncClient(transport=httpx.MockTransport(lambda req: httpx.Response(200, text=keys)))
-        with patch("sleep_stage_webhooks._verifier", verifier), patch("sleep_stage_webhooks._keyset_loaded_at", time.monotonic()), \
-             patch("sleep_stage_webhooks.httpx.AsyncClient", return_value=client):
-            from fastapi import HTTPException
-            with self.assertRaises(HTTPException) as error:
-                asyncio.run(verify_notification(body+b" ", base64.b64encode(sig).decode()))
-            self.assertEqual(error.exception.status_code, 401)
-
-    def test_webhook_handshake_authentication_and_queue(self):
-        client = TestClient(app)
-        with patch.dict("os.environ", {"GOOGLE_HEALTH_WEBHOOK_AUTHORIZATION": "Bearer test-secret"}):
-            path = "/api/webhooks/google-health/sleep-stages"
-            self.assertEqual(client.post(path, json={"type": "verification"}).status_code, 401)
-            auth = {"Authorization": "Bearer test-secret"}
-            self.assertEqual(client.post(path, json={"type": "verification"}, headers=auth).status_code, 200)
-            self.assertEqual(client.post(path, json={"data": {}}, headers=auth).status_code, 401)
-            payload = {"data": {"healthUserId": "alice", "dataType": "sleep", "operation": "UPSERT", "recordId": "sleep-1",
-                                "intervals": [{"civilIso8601TimeInterval": {"startTime": "2026-09-29T22:00:00", "endTime": "2026-09-30T06:00:00"}}]}}
-            with tempfile.TemporaryDirectory() as directory, patch("sleep_stage_webhooks.verify_notification", new=AsyncMock()):
-                store = SleepStageStore(Path(directory)/"queue.sqlite3")
-                with patch("sleep_stage_webhooks.stage_store", return_value=store):
-                    response = client.post(path, json=payload, headers={**auth, "GOOGLE-HEALTH-API-SIGNATURE": "test"})
-                self.assertEqual(response.status_code, 204)
-                self.assertEqual(len(store.jobs("alice")), 1)
+def test_connected_endpoint_saves_per_user_with_the_real_adapter(pg):
+    alice, bob = stage_user(pg), stage_user(pg, 'bob')
+    points = [raw(night(DAY-timedelta(days=i))) for i in range(8)]
+    source = type("Client", (), {"get_sleep_stage_points": AsyncMock(return_value=points), "user_id": alice})()
+    with patch("main._get_token", new=AsyncMock(return_value="connected")), serve_reader(source):
+        response = TestClient(app).get("/api/sleep/stages/typical-ranges?days=1", headers={"X-User-Date": DAY.isoformat()})
+    assert response.status_code == 200
+    data = response.json()
+    assert data["is_mock"] is False and data["nights"][0]["nights_used"] == 7
+    assert results(pg, bob, DAY, DAY) == []
 
 
 if __name__ == "__main__":

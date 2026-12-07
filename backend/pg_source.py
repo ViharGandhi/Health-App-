@@ -1,20 +1,21 @@
-"""Postgres-backed health reads in the shapes GoogleHealthClient returns (migration phase 3a).
+"""Health reads from Postgres, in the shapes the scores use.
 
-`PostgresHealthClient` subclasses GoogleHealthClient and replaces only its data access (`_points`,
-`_fetch_points`, `get_daily_steps`, ...): every `get_*` parser is inherited, so callers receive exactly the
-Python shapes they receive today. Points are rebuilt from what backend/sync stores:
+`PostgresHealthClient` is a health_reader.HealthReader whose data access (`_points`, `get_daily_steps`, ...) reads
+what backend/sync stores, so every inherited `get_*` parser returns the same Python shapes it returned when the
+points came from Google. Points are rebuilt from storage:
 
 - sleep and exercise: the raw Google point kept in `raw`, filtered on its own civil times and offsets (never on the
   `day` / `is_main` columns, which follow the profile time zone and pulse's main-sleep rule);
 - heart rate (hr_days), 5-minute HRV (hrv_samples, raw when kept) and activity levels: rebuilt per sample with
   that sample's own UTC offset;
 - daily summaries: rebuilt from daily_metrics, omitting fields whose column is NULL;
-- resting HR: only our sleep resting HR (sleep_rhr, method ASLEEP_TIME_WEIGHTED_V1), as
-  GoogleHealthClient._points serves it, never Google's daily value.
+- resting HR: only our sleep resting HR (sleep_rhr, method ASLEEP_TIME_WEIGHTED_V1), never Google's daily value.
 
-It never calls Google. Storage holds only the FITBIT platform's points (sync/client.fitbit_only), from plain
-`list` calls; GoogleHealthClient asks `:reconcile` with the wearables family. 5-minute HRV is stored only inside
-main-sleep windows (sync.Writer.fetch_hrv).
+It never calls Google: the sync worker is the only Google reader. Storage holds only the FITBIT platform's points
+(sync/client.fitbit_only), from plain `list` calls. 5-minute HRV is stored only inside main-sleep windows
+(sync.Writer.fetch_hrv).
+
+`connection()` is the app's one way to a pooled Postgres connection; tests replace `connection_provider`.
 """
 from __future__ import annotations
 
@@ -22,12 +23,10 @@ import asyncio
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 import hashlib
-import os
 import re
 from typing import Optional
 
-from google_health_client import GoogleHealthClient
-from health_read_store import clock, point_clock
+from health_reader import HealthReader, clock, point_clock
 
 
 UTC = timezone.utc
@@ -72,12 +71,6 @@ def connection():
         yield conn
 
 
-def data_backend() -> str:
-    """DATA_BACKEND: `postgres` (default) or `legacy` (GoogleHealthClient with its SQLite cache)."""
-    value = os.getenv('DATA_BACKEND', 'postgres').strip().lower()
-    return value if value in ('postgres', 'legacy') else 'postgres'
-
-
 def database_configured() -> bool:
     from pg.db import database_url
     try:
@@ -96,20 +89,11 @@ def grant_user_id(health_user_id: str) -> Optional[int]:
     return row[0] if row else None
 
 
-def sync_status(user_id: int) -> dict:
-    """/api/data/status for the Postgres source: the newest successful sync of any type, and how many types
-    have sync state."""
-    with connection() as conn:
-        last, types = conn.execute('SELECT max(last_success_at), count(*) FROM sync_state WHERE user_id = %s',
-                                   (user_id,)).fetchone()
-    return {'last_synced_at': last.isoformat() if last else None, 'stored_ranges': types}
-
-
 # --- Filters -----------------------------------------------------------------------------------------
 
 def parse_filter(expression: str) -> Optional[tuple[str, Optional[str], str]]:
     """(field, lower, upper) of a Google filter, bounds as naive UTC (physical) or naive wall time (civil/date)
-    in health_read_store.clock form; lower is None for an upper-only filter. None when unreadable or empty."""
+    in health_reader.clock form; lower is None for an upper-only filter. None when unreadable or empty."""
     match = _TWO_SIDED.fullmatch(expression)
     try:
         if match:
@@ -290,7 +274,7 @@ def daily_steps(conn, user_id: int, start: date, end: date) -> dict[date, int]:
 
 
 def night_hrv_windows(conn, user_id: int, day: date) -> Optional[int]:
-    """health_normalized_reads.night_hrv_windows on Postgres: valid 5-minute HRV windows in the longest main sleep
+    """Valid 5-minute HRV windows in the longest main sleep
     whose end, in its own offset, falls on `day`. None means unknown (no main sleep or no windows)."""
     around = datetime.combine(day, datetime.min.time(), tzinfo=UTC)
     rows = conn.execute(
@@ -308,23 +292,17 @@ def night_hrv_windows(conn, user_id: int, day: date) -> Optional[int]:
 
 # --- The client -------------------------------------------------------------------------------------
 
-class PostgresHealthClient(GoogleHealthClient):
-    """GoogleHealthClient's read interface served from Postgres. Never calls Google.
+class PostgresHealthClient(HealthReader):
+    """The HealthReader every connected request uses, served from Postgres. Never calls Google.
 
-    `store`, `database` and `db_account` are the legacy SQLite objects kept for what phase 3a does not move
-    (profile, effort ratings, check-ins, awake heart rate, sleep stress and stage-range results); health data
-    is never read from them. `persist_strain = False` turns off strain_days finalization (parity runs)."""
+    `persist_strain = False` turns off strain_days finalization."""
 
     backend = 'postgres'
 
-    def __init__(self, user_id: int, *, account_key: Optional[str] = None, store=None, database=None,
-                 db_account=None, persist_strain: bool = True):
+    def __init__(self, user_id: int, *, persist_strain: bool = True):
         self.user_id = user_id
-        self.cache = False
-        self.account_key = account_key or hashlib.sha256(f'postgres-user:{user_id}'.encode()).hexdigest()
-        self.store, self.database, self.db_account = store, database, db_account
+        self.account_key = hashlib.sha256(f'postgres-user:{user_id}'.encode()).hexdigest()
         self.persist_strain = persist_strain
-        self.headers = {}
 
     async def _read(self, function, *args):
         def run():
@@ -335,19 +313,12 @@ class PostgresHealthClient(GoogleHealthClient):
     async def _points(self, data_type: str, filter_expr: str, *, reconcile: bool = True) -> list[dict]:
         return await self._read(read_points, data_type, filter_expr)
 
-    async def _fetch_points(self, data_type: str, filter_expr: str, *, reconcile: bool = True) -> list[dict]:
-        # "Fresh" reads (awake heart rate) come from storage too: the sync worker is the only Google reader.
-        return await self._points(data_type, filter_expr, reconcile=reconcile)
-
     async def get_daily_steps(self, start: date, end: date) -> dict[date, int]:
         return await self._read(daily_steps, start, end)
 
-    async def _fetch_daily_steps(self, start: date, end: date) -> dict[date, int]:
-        return await self.get_daily_steps(start, end)
-
     async def get_intraday_heart_rate(self, target_date: date, end_date: date | None = None, *,
                                       preserve_offset: bool = False) -> list[tuple[datetime, float]]:
-        """GoogleHealthClient.get_intraday_heart_rate without building a dict per sample: samples whose wall time
+        """HealthReader.get_intraday_heart_rate without building a dict per sample: samples whose wall time
         (in their own offset) is in [target_date, end_date + 1 day), as (local time, bpm), sorted."""
         lower = datetime.combine(target_date, datetime.min.time())
         upper = datetime.combine((end_date or target_date) + DAY, datetime.min.time())
@@ -370,12 +341,10 @@ class PostgresHealthClient(GoogleHealthClient):
     async def night_hrv_windows(self, day: date) -> Optional[int]:
         return await self._read(night_hrv_windows, day)
 
-    async def get_health_user_id(self) -> str:
-        raise RuntimeError('The Postgres source does not call Google')
 
-    def remember_intraday(self, points):
-        """Legacy hook for in-memory heart rate; storage already holds it."""
-
-    def _invalidate_calculations(self):
-        from strain_days import forget_recent
-        forget_recent(self.user_id)
+async def run(function, *args):
+    """`function(conn, *args)` on one pooled connection, in a worker thread."""
+    def call():
+        with connection() as conn:
+            return function(conn, *args)
+    return await asyncio.to_thread(call)

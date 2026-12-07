@@ -14,6 +14,9 @@ Routes:
   GET  /api/sleep              → sleep score detail
   GET  /api/strain             → strain score detail
 
+Health data is read from Postgres (pg_source.PostgresHealthClient), which the sync worker (backend/sync) keeps
+current; requests never call Google.
+
 Run with:
   uvicorn main:app --reload --port 8000
 """
@@ -26,11 +29,7 @@ import math
 import logging
 import time
 import asyncio
-import hashlib
-import json
-import inspect
 from contextlib import asynccontextmanager, suppress
-from functools import wraps
 from dataclasses import asdict
 from datetime import datetime, timedelta, date, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -41,11 +40,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from fastapi import FastAPI, Request, Response, HTTPException
 from fastapi.responses import JSONResponse
-import httpx
-from read_metrics import read_metrics
-from page_snapshots import cached_page_result
-from dynamic_sync import sync_dynamic
 from fastapi.middleware.cors import CORSMiddleware
+import psycopg
 from dotenv import load_dotenv
 
 # Load .env file (must be in the backend/ directory)
@@ -54,7 +50,7 @@ load_dotenv(os.path.join(os.path.dirname(__file__), ".env"))
 # ── Algorithm imports ──────────────────────────────────────────────────────────
 from strain import PERSONAL_HR_MAX_RANGE, StrainConfig, strain_analytics
 import user_inputs
-from strain_service import fetch_strain_inputs, calculate_days, strain_response, demo_inputs, load_strain_days
+from strain_service import calculate_days, strain_response, demo_inputs, load_strain_days
 from activity_details import activity_id, activity_summary, build_activity, dashboard_rows, showcase_inputs
 from sleepscore import SleepCalculator, SleepData
 from sleep_consistency import SleepConsistencyCalculator, SleepNight
@@ -63,9 +59,11 @@ from sleep_efficiency import SleepEfficiencyCalculator
 # ── App-layer imports ──────────────────────────────────────────────────────────
 from auth import router as auth_router, get_session, get_valid_access_token, set_session, COOKIE_NAME
 from sync.api import router as sync_router
-from google_health_client import GoogleHealthClient
+import pg_source
+from pg_source import PostgresHealthClient
+from health_reader import HealthReader
+import user_profile
 from sleep_trends import build_consistency_scores, build_sleep_trend, range_start, DateRangeError
-from sleep_stress_store import SleepStressStore
 from sleep_stress_pipeline import compute_connected_sleep_stress
 from sleep_stress import summarize_nights
 from mock_sleep_stress import mock_sleep_stress_history
@@ -78,7 +76,6 @@ from sleep_vitals import load_sleep_vitals, sleep_vitals
 from recovery_score import recovery_from_history, baseline_bounds, MIN_BASELINE_DAYS, MIN_RECENT_NIGHTS
 from recovery_analytics import build_recovery_analytics, demo_recovery_percent, mock_recovery_history, VITALS
 from sleep_stage_pipeline import sync_stage_ranges
-from sleep_stage_webhooks import router as sleep_stage_webhook_router, stage_store
 from health_trends import build_health_response, build_heart_rate_response
 from validity import positive, resting_hr, finite_median as median
 from provider_payload import InvalidProviderPayload
@@ -104,19 +101,21 @@ from models import (
 async def lifespan(app):
     from awake_hr_scheduler import scheduler_loop
     from sync import worker as sync_worker
-    task = asyncio.create_task(scheduler_loop())
     # The Postgres sync worker (pulse's 15-minute loop). SYNC_WORKER=0 turns it off; it also stays off
     # without DATABASE_URL or Google credentials. A start failure never blocks the app.
     try:
         await asyncio.to_thread(sync_worker.start_worker)
     except Exception as error:  # noqa: BLE001
         logging.getLogger('uvicorn.error').error('Sync worker did not start: %s', type(error).__name__)
+    # The 22:00 awake heart-rate job reads what the worker stores, so it runs only beside it.
+    task = asyncio.create_task(scheduler_loop()) if sync_worker.current() is not None else None
     try:
         yield
     finally:
-        task.cancel()
-        with suppress(asyncio.CancelledError):
-            await task
+        if task is not None:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
         sync_worker.stop_worker()
 
 
@@ -135,18 +134,18 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
-    expose_headers=['X-Data-Cache', 'X-Data-Updated-At', 'Server-Timing', 'X-Google-Requests'],
+    expose_headers=['Server-Timing'],
 )
 
 # Mount auth router
 app.include_router(auth_router)
-app.include_router(sleep_stage_webhook_router)
 app.include_router(sync_router)
 
 
 @app.middleware("http")
 async def data_timings(request: Request, call_next):
-    if request.url.path.startswith('/api/') and not request.url.path.startswith('/api/auth/'):
+    data = request.url.path.startswith('/api/') and not request.url.path.startswith('/api/auth/')
+    if data:
         try:
             _client_day(request)
             _client_age(request)
@@ -156,34 +155,11 @@ async def data_timings(request: Request, call_next):
                 raise HTTPException(400, 'X-User-Sex must be m or f')
         except HTTPException as error:
             return JSONResponse({'detail': error.detail}, status_code=error.status_code)
-    metrics = {}
-    context = read_metrics.set(metrics)
     started = time.perf_counter()
-    try:
-        response = await call_next(request)
-        client = getattr(request.state, 'normalized_client', None)
-        persisted_paths = {'/api/sleep', '/api/dashboard', '/api/strain', '/api/strain/analytics',
-                           '/api/home/metrics', '/api/recovery', '/api/recovery/analytics', '/api/stress',
-                           '/api/sleep/stages/typical-ranges', '/api/sleep/stress',
-                           '/api/sleep/awake-heart-rate/recalculate', '/api/sleep/consistency/score', '/api/activity'}
-        if client is not None and response.status_code == 200 and request.url.path in persisted_paths:
-            body = b''.join([chunk async for chunk in response.body_iterator])
-            from health_results import persist_response
-            value = json.loads(body)
-            await asyncio.to_thread(persist_response, client, request.url.path, value, _client_day(request),
-                                    hashlib.sha256(str(request.query_params).encode()).hexdigest())
-            async def restored_body():
-                yield body
-            response.body_iterator = restored_body()
-        if request.url.path.startswith('/api/') and not request.url.path.startswith('/api/auth/'):
-            elapsed = (time.perf_counter() - started) * 1000
-            response.headers['Server-Timing'] = f'api;dur={elapsed:.1f}, google;dur={metrics.get("google_ms", 0):.1f}'
-            response.headers['X-Google-Requests'] = str(int(metrics.get('google_requests', 0)))
-            logging.getLogger('uvicorn.error').info('Data read %s: %.0fms, google=%d, database_hits=%d, memory_hits=%d, snapshot_hits=%d',
-                request.url.path, elapsed, metrics.get('google_requests', 0), metrics.get('database_hits', 0), metrics.get('memory_hits', 0), metrics.get('snapshot_hits', 0))
-        return response
-    finally:
-        read_metrics.reset(context)
+    response = await call_next(request)
+    if data:
+        response.headers['Server-Timing'] = f'api;dur={(time.perf_counter() - started) * 1000:.1f}'
+    return response
 
 
 @app.exception_handler(InvalidProviderPayload)
@@ -192,27 +168,19 @@ async def provider_payload_error(request: Request, error: InvalidProviderPayload
                          'reason': 'invalid_provider_payload'}, status_code=502)
 
 
+@app.exception_handler(psycopg.Error)
+async def database_error(request: Request, error: psycopg.Error):
+    # Only the error type is logged: a database message can quote row values.
+    logging.getLogger('uvicorn.error').error('Health database unavailable: %s', type(error).__name__)
+    return JSONResponse({'detail': 'The health database is unavailable. Please retry.'}, status_code=503)
+
+
 @app.exception_handler(DateRangeError)
 @app.exception_handler(OverflowError)
 async def unrepresentable_range(request: Request, error):
     return JSONResponse({'detail': 'Requested date or range cannot be represented',
                          'reason': 'unrepresentable_range'}, status_code=400)
 
-
-@app.exception_handler(httpx.HTTPStatusError)
-async def google_status_error(request: Request, error: httpx.HTTPStatusError):
-    status = error.response.status_code
-    if status == 429:
-        return JSONResponse({"detail": "Google Health is limiting requests. Wait a minute and retry."},
-                            status_code=429, headers={"Retry-After": "60"})
-    if status in (401, 403):
-        return JSONResponse({"detail": "Google Health access failed. Check your connection and granted permissions."}, status_code=status)
-    return JSONResponse({"detail": "Google Health could not return this data. Please retry."}, status_code=502)
-
-
-@app.exception_handler(httpx.RequestError)
-async def google_network_error(request: Request, error: httpx.RequestError):
-    return JSONResponse({"detail": "Could not reach Google Health. Please retry."}, status_code=502)
 
 USER_AGE = int(os.getenv("USER_AGE", "22"))
 
@@ -237,12 +205,6 @@ async def _get_token(request: Request, response: Response) -> Optional[str]:
         raise HTTPException(401, 'Google Health session expired; reconnect')
     if token and token != old_token:
         set_session(response, session)
-        if session.get('health_user_id'):
-            from health_database import database
-            db = database()
-            account = db.account(session['health_user_id'])
-            if account:
-                await asyncio.to_thread(db.save_credentials, account['provider_account_id'], session)
     if token:
         request.state.valid_health_token = token
     return token
@@ -300,17 +262,17 @@ def _client_max_hr(request: Request) -> Optional[float]:
 
 
 def _stored_profile(request: Request):
+    """The signed-in user's saved profile version for the request's day, or None."""
     if hasattr(request.state, 'health_profile'):
         return request.state.health_profile
-    session = get_session(request) or {}
-    identity = session.get('health_user_id')
+    user = _postgres_user(request)
     profile = None
-    if identity:
-        from health_database import database
-        db = database()
-        account = db.account(identity)
-        if account:
-            profile = db.profile(account['user_id'], _client_day(request))
+    if user is not None:
+        try:
+            with pg_source.connection() as conn:
+                profile = user_profile.profile(conn, user, _client_day(request))
+        except (psycopg.Error, OSError) as error:
+            raise _database_unavailable(error) from error
     request.state.health_profile = profile
     return profile
 
@@ -322,12 +284,28 @@ def _stored_profile(request: Request):
 STRAIN_CONFIG = StrainConfig.from_env(os.environ)
 
 
-def _google_client(token: str, request: Request):
+class RequestProfile:
+    """The request's Strain profile, without health data: what demo mode scores with."""
+    strain_timezone = timezone.utc
+    strain_sex = 'm'
+    strain_sex_defaulted = True
+    strain_hr_max = None
+
+
+def _health_client(token: str, request: Request):
+    """The connected user's PostgresHealthClient with the request's Strain profile (time zone, sex, max HR).
+    For token 'demo' a RequestProfile carrying only that profile."""
     session = get_session(request) or {}
     identity = session.get("health_user_id")
-    if session and (not isinstance(identity, str) or not identity.strip()):
+    if token != 'demo' and session and (not isinstance(identity, str) or not identity.strip()):
         raise HTTPException(401, 'Google Health account identity missing; reconnect to restore your saved account')
-    client = GoogleHealthClient(token, cache=True, account_id=identity) if identity else GoogleHealthClient(token, cache=True)
+    if token == 'demo':
+        client = RequestProfile()
+    else:
+        user = _postgres_user(request)
+        if user is None:
+            raise HTTPException(401, 'Reconnect Google Health to restore your saved account')
+        client = PostgresHealthClient(user)
     client.strain_timezone = _client_timezone(request)
     sex = request.headers.get("x-user-sex") or os.getenv("USER_SEX")
     profile = _stored_profile(request)
@@ -337,99 +315,47 @@ def _google_client(token: str, request: Request):
         raise HTTPException(400, "X-User-Sex must be m or f")
     client.strain_sex, client.strain_sex_defaulted = (sex or "m").lower(), sex is None
     client.strain_hr_max = _client_max_hr(request)
-    if getattr(client, 'store', None) is not None:
-        client.stored_only = True
-    if getattr(client, 'database', None) is not None:
-        if client.db_account['status'] != 'active':
-            raise HTTPException(401, 'Google Health account is disconnected; reconnect')
-        request.state.normalized_client = client
-    # Health data from Postgres (the sync worker's store) for an account with a Postgres grant; demo stays as is.
-    user = _postgres_user(request, identity) if token != 'demo' and identity else None
-    return _postgres_client(client, user) if user is not None else client
+    return client
 
 
-def _postgres_user(request: Request, identity: str) -> Optional[int]:
-    """The Postgres user for this session under DATA_BACKEND=postgres (the default), else None (legacy reads)."""
+def _database_unavailable(error: BaseException) -> HTTPException:
+    logging.getLogger('uvicorn.error').error('Health database unavailable: %s', type(error).__name__)
+    return HTTPException(503, 'The health database is unavailable. Please retry.')
+
+
+def _postgres_user(request: Request) -> Optional[int]:
+    """The Postgres user of the signed-in Google Health identity, if its grant is live; else None."""
     if hasattr(request.state, 'postgres_user'):
         return request.state.postgres_user
-    import pg_source
+    identity = (get_session(request) or {}).get('health_user_id')
     user = None
-    if pg_source.data_backend() == 'postgres' and pg_source.database_configured():
-        import psycopg
+    if isinstance(identity, str) and identity.strip():
+        if not pg_source.database_configured():
+            raise HTTPException(503, 'The health database is not configured.')
         try:
             user = pg_source.grant_user_id(identity)
         except (psycopg.Error, OSError) as error:
-            logging.getLogger('uvicorn.error').error('Health database unavailable: %s', type(error).__name__)
-            raise HTTPException(503, 'The health database is unavailable. Please retry.') from error
+            raise _database_unavailable(error) from error
     request.state.postgres_user = user
     return user
-
-
-def _postgres_client(legacy: GoogleHealthClient, user: int):
-    """PostgresHealthClient with the request's Strain profile. It keeps the legacy SQLite stores only for what is
-    not moved yet (profile, ratings, check-ins, awake heart rate, sleep stress and stage-range results)."""
-    from pg_source import PostgresHealthClient
-    client = PostgresHealthClient(user, account_key=legacy.account_key, store=getattr(legacy, 'store', None),
-                                  database=getattr(legacy, 'database', None), db_account=getattr(legacy, 'db_account', None))
-    for name in ('strain_timezone', 'strain_sex', 'strain_sex_defaulted', 'strain_hr_max'):
-        setattr(client, name, getattr(legacy, name))
-    return client
 
 
 def _is_postgres(client) -> bool:
     return getattr(client, 'backend', None) == 'postgres'
 
 
-def _cached_data_page(function):
-    @wraps(function)
-    async def wrapped(*args, **kwargs):
-        request, response = kwargs.get('request'), kwargs.get('response')
-        if request is None or response is None or kwargs.get('demo') is True or kwargs.get('sample') is True:
-            return await function(*args, **kwargs)
-        session = get_session(request) or {}
-        if not (session.get('health_user_id') or session.get('user_email')):
-            return await function(*args, **kwargs)
-        token = await _get_token(request, response)
-        if not token:
-            return await function(*args, **kwargs)
-        client = _google_client(token, request)
-        if _is_postgres(client):
-            # Reads come straight from Postgres: no page snapshots, so "today" rolls over with the request's day.
-            return await function(*args, **kwargs)
-        day, age = _client_day(request), _client_age(request)
-        dynamic = await asyncio.to_thread(client.store.dynamic_status, client.account_key)
-        daily_sleep = request.url.path.startswith(('/api/sleep', '/api/recovery'))
-        parameters = inspect.signature(function).bind(*args, **kwargs)
-        parameters.apply_defaults()
-        effective = {k: v for k, v in parameters.arguments.items() if k not in ('request', 'response')}
-        strain_revision = dynamic.get('revision', 0) if request.url.path.startswith(('/api/strain', '/api/home', '/api/activity', '/api/health')) or request.url.path == '/api/dashboard' else 0
-        page_version = 'page-v38-normalized-profile' + ('-sleep-6cb9e7a' if request.url.path.startswith(('/api/sleep', '/api/recovery')) or request.url.path == '/api/dashboard' else '')
-        key = hashlib.sha256(json.dumps([page_version, request.url.path, sorted(effective.items()) if daily_sleep else sorted(request.query_params.multi_items()),
-            str(day), age, str(client.strain_timezone), client.strain_sex, client.strain_sex_defaulted,
-            repr(STRAIN_CONFIG), strain_revision, dynamic.get('sleep_revision', 0),
-            # Appended only when set, so pages saved without a personal max HR stay valid.
-            *([hr_max] if (hr_max := getattr(client, 'strain_hr_max', None)) is not None else [])], default=str).encode()).hexdigest()
-        frozen = daily_sleep and await asyncio.to_thread(client.store.sleep_day_prepared, client.account_key, day)
-        return await cached_page_result(client, key, request.url.path, response, lambda: function(*args, **kwargs),
-                                        frozen=frozen, prepare=getattr(request.state, 'prepare_sleep', False))
-    return wrapped
-
-
 def _demo_dashboard(request: Request, day: date | None = None):
-    client = _google_client('demo', request)
+    client = _health_client('demo', request)
     return get_mock_dashboard(day or _client_day(request), _client_age(request),
                               client.strain_timezone, client.strain_sex, STRAIN_CONFIG)
 
 
-async def _input_owner(request: Request, response: Response):
-    """Database and user for saving what the user enters; connected accounts only."""
+async def _input_owner(request: Request, response: Response) -> int:
+    """The Postgres user saving what the user enters; connected accounts only."""
     token = await _get_token(request, response)
     if not token:
         raise HTTPException(401, 'Connect Google Health to save ratings and check-ins')
-    client = _google_client(token, request)
-    if client.database is None:
-        raise HTTPException(401, 'Reconnect Google Health to save ratings and check-ins')
-    return client.database, client.db_account['user_id']
+    return _health_client(token, request).user_id
 
 
 def _input_range(request: Request, start: Optional[date], end: Optional[date]) -> tuple[date, date]:
@@ -447,35 +373,35 @@ def _not_future(request: Request, day: date) -> None:
 
 @app.get('/api/effort')
 async def effort_list(request: Request, response: Response, start: Optional[date] = None, end: Optional[date] = None):
-    db, user = await _input_owner(request, response)
-    return await asyncio.to_thread(user_inputs.efforts, db, user, *_input_range(request, start, end))
+    user = await _input_owner(request, response)
+    return await pg_source.run(user_inputs.efforts, user, *_input_range(request, start, end))
 
 
 @app.put('/api/effort')
 async def effort_save(body: EffortRatingInput, request: Request, response: Response):
-    db, user = await _input_owner(request, response)
+    user = await _input_owner(request, response)
     _not_future(request, body.date)
-    return await asyncio.to_thread(user_inputs.save_effort, db, user, body.activity_id, body.date, body.rpe, body.minutes)
+    return await pg_source.run(user_inputs.save_effort, user, body.activity_id, body.date, body.rpe, body.minutes)
 
 
 @app.delete('/api/effort/{activity_id}')
 async def effort_delete(activity_id: str, request: Request, response: Response):
-    db, user = await _input_owner(request, response)
-    await asyncio.to_thread(user_inputs.delete_effort, db, user, activity_id)
+    user = await _input_owner(request, response)
+    await pg_source.run(user_inputs.delete_effort, user, activity_id)
     return {'deleted': True}
 
 
 @app.get('/api/checkins')
 async def checkin_list(request: Request, response: Response, start: Optional[date] = None, end: Optional[date] = None):
-    db, user = await _input_owner(request, response)
-    return {'checkins': await asyncio.to_thread(user_inputs.checkins, db, user, *_input_range(request, start, end))}
+    user = await _input_owner(request, response)
+    return {'checkins': await pg_source.run(user_inputs.checkins, user, *_input_range(request, start, end))}
 
 
 @app.put('/api/checkins')
 async def checkin_save(body: MorningCheckinInput, request: Request, response: Response):
-    db, user = await _input_owner(request, response)
+    user = await _input_owner(request, response)
     _not_future(request, body.date)
-    return await asyncio.to_thread(user_inputs.save_checkin, db, user, body.date, body.feeling)
+    return await pg_source.run(user_inputs.save_checkin, user, body.date, body.feeling)
 
 
 @app.get('/api/profile')
@@ -483,11 +409,9 @@ async def profile_endpoint(request: Request, response: Response):
     token = await _get_token(request, response)
     if not token:
         raise HTTPException(401, 'Connect Google Health to view your profile')
-    client = _google_client(token, request)
-    if client.database is None:
-        raise HTTPException(401, 'Reconnect Google Health to establish your profile')
-    profile = client.database.profile(client.db_account['user_id'], _client_day(request))
-    return {'user_id': client.db_account['user_id'], 'birth_date': profile.get('birth_date') if profile else None,
+    client = _health_client(token, request)
+    profile = await pg_source.run(user_profile.profile, client.user_id, _client_day(request))
+    return {'user_id': client.user_id, 'birth_date': profile.get('birth_date') if profile else None,
             'age': profile.get('age') if profile else None, 'sex': profile.get('sex') if profile else 'unknown',
             'timezone': profile.get('timezone') if profile else str(client.strain_timezone),
             'profile_version_id': profile.get('profile_version_id') if profile else None}
@@ -496,80 +420,23 @@ async def profile_endpoint(request: Request, response: Response):
 @app.put('/api/profile')
 async def profile_save(body: ProfileInput, request: Request, response: Response):
     """Remember the date of birth so age, and the age-based max HR, stay current every day."""
-    from health_database import age_on
-    db, user = await _input_owner(request, response)
-    if not 18 <= age_on(body.birth_date, _client_day(request)) <= 100:
+    user = await _input_owner(request, response)
+    if not 18 <= user_profile.age_on(body.birth_date, _client_day(request)) <= 100:
         raise HTTPException(400, 'Age must be between 18 and 100')
-    current = await asyncio.to_thread(db.profile, user, _client_day(request))
+    current = await pg_source.run(user_profile.profile, user, _client_day(request))
     if (current or {}).get('birth_date') != body.birth_date.isoformat():
         try:
             # Effective from the birth date itself, so every scored day uses the age it had then.
-            await asyncio.to_thread(db.save_profile, user, body.birth_date, birth_date=body.birth_date,
-                                    sex=(current or {}).get('sex', 'unknown'), timezone_name=str(_client_timezone(request)))
+            await pg_source.run(lambda conn, *args: user_profile.save_profile(
+                conn, *args, birth_date=body.birth_date, sex=(current or {}).get('sex', 'unknown'),
+                timezone_name=str(_client_timezone(request))), user, body.birth_date)
         except ValueError as error:
             raise HTTPException(400, str(error))
     request.state.__dict__.pop('health_profile', None)
     return await profile_endpoint(request, response)
 
 
-@app.get("/api/data/status")
-async def data_status(request: Request, response: Response):
-    token = await _get_token(request, response)
-    if not token:
-        raise HTTPException(401, "Connect Google Health to view sync status")
-    client = _google_client(token, request)
-    if _is_postgres(client):
-        from pg_source import sync_status
-        return await asyncio.to_thread(sync_status, client.user_id)
-    if not client.store:
-        return {"last_synced_at": None, "stored_ranges": 0}
-    return await asyncio.to_thread(client.store.status, client.account_key)
-
-
-@app.post("/api/data/refresh")
-async def refresh_data(request: Request, response: Response):
-    """Expire recent reads; the next page read fetches corrections from Google."""
-    token = await _get_token(request, response)
-    if not token:
-        raise HTTPException(401, "Connect Google Health to refresh data")
-    client = _google_client(token, request)
-    if _is_postgres(client):
-        # Postgres is kept current by the sync worker: ask it for a run now and drop today's Strain.
-        from sync import worker
-        worker.request_sync(client.user_id, force=True)
-        client._invalidate_calculations()
-        return {"refresh_requested": True}
-    if client.store:
-        await asyncio.to_thread(client.store.expire_recent, client.account_key)
-    from google_health_client import _point_cache
-    from strain_service import _daily_cache
-    for cache in (_point_cache, _daily_cache):
-        for key in list(cache):
-            if key[0] == client.account_key:
-                cache.pop(key, None)
-    return {"refresh_requested": True}
-
-
-@app.post('/api/data/sync')
-async def sync_data(request: Request, response: Response, session: str, force: bool = False, home_visit: bool = False):
-    if not 1 <= len(session) <= 128:
-        raise HTTPException(400, 'Invalid app session')
-    token = await _get_token(request, response)
-    if not token:
-        raise HTTPException(401, 'Connect Google Health to sync activities')
-    client = _google_client(token, request)
-    if _is_postgres(client):
-        # The sync worker reads Google; a visit only asks it for a run (skipped under 5 minutes after the last).
-        from sync import worker
-        worker.request_sync(client.user_id, force=force)
-        return {'synced': False, 'data_updated': False, 'sleep_updated': False, 'cursor': None, 'completed': None}
-    if client.store is None:
-        raise HTTPException(401, 'Reconnect Google Health to establish your account identity')
-    return await sync_dynamic(client, session, force, age=_client_age(request), config=STRAIN_CONFIG,
-                              prepare_sleep=lambda: _prepare_sleep_pages(request), home_visit=home_visit)
-
-
-async def _compute_real_strain(client: GoogleHealthClient, target_date: date, age: Optional[int] = None,
+async def _compute_real_strain(client: HealthReader, target_date: date, age: Optional[int] = None,
                                *, samples=None, sessions=None) -> StrainResponse:
     start = target_date - timedelta(days=27)
     if samples is None:
@@ -581,7 +448,7 @@ async def _compute_real_strain(client: GoogleHealthClient, target_date: date, ag
     return strain_response(values[target_date], values, "connected", age, config=STRAIN_CONFIG)
 
 
-async def _load_sleep_need_inputs(client: GoogleHealthClient, today: date, age: Optional[int] = None, *, include_today: bool = True) -> SleepNeedInputs:
+async def _load_sleep_need_inputs(client: HealthReader, today: date, age: Optional[int] = None, *, include_today: bool = True) -> SleepNeedInputs:
     first = today - timedelta(days=8)
     end = today if include_today else today - timedelta(days=1)
     sleep, naps, calculated = await asyncio.gather(client.get_sleep_need_history(today - timedelta(days=7), end),
@@ -595,7 +462,7 @@ async def _load_sleep_need_inputs(client: GoogleHealthClient, today: date, age: 
     return SleepNeedInputs(sleep, strain, naps)
 
 
-async def _compute_real_sleep(client: GoogleHealthClient, target_date: date, need: SleepNeedResult | None, age: Optional[int] = None) -> SleepResponse:
+async def _compute_real_sleep(client: HealthReader, target_date: date, need: SleepNeedResult | None, age: Optional[int] = None) -> SleepResponse:
     raw = await client.get_sleep_session(target_date)
     if not raw or not raw['sleep_duration_available']:
         # Missing, pending or impossible summary durations cannot establish a score.
@@ -723,7 +590,7 @@ async def _compute_real_sleep(client: GoogleHealthClient, target_date: date, nee
 
 
 async def _compute_real_recovery(
-    client: GoogleHealthClient,
+    client: HealthReader,
     target_date: date,
     sleep_hours: Optional[float] = None,
     sleep_efficiency_pct: Optional[float] = None,
@@ -760,13 +627,13 @@ async def _compute_real_recovery(
     )
 
 
-async def _recovery_sleep_need(client: GoogleHealthClient, today: date, age: Optional[int]) -> SleepNeedResult | None:
+async def _recovery_sleep_need(client: HealthReader, today: date, age: Optional[int]) -> SleepNeedResult | None:
     """Share Sleep's fetched history, using only inputs before last night's sleep."""
     inputs = await _load_sleep_need_inputs(client, today, age, include_today=False)
     return inputs.for_tonight(today - timedelta(days=1))
 
 
-async def _compute_connected_recovery(client: GoogleHealthClient, today: date,
+async def _compute_connected_recovery(client: HealthReader, today: date,
                                       age: Optional[int] = None) -> RecoveryResponse:
     start, _ = baseline_bounds(today)
     history, sleep, need = await asyncio.gather(
@@ -774,12 +641,7 @@ async def _compute_connected_recovery(client: GoogleHealthClient, today: date,
         client.get_sleep_session(today),
         _recovery_sleep_need(client, today, age),
     )
-    windows = None
-    if _is_postgres(client):
-        windows = await client.night_hrv_windows(today)
-    elif getattr(client, 'database', None) is not None:
-        from health_normalized_reads import night_hrv_windows
-        windows = await asyncio.to_thread(night_hrv_windows, client.database, client.db_account['user_id'], today)
+    windows = await client.night_hrv_windows(today) if _is_postgres(client) else None
     return await _recovery_response(client, today, history, sleep, need, age, windows)
 
 
@@ -836,7 +698,6 @@ async def root():
 
 
 @app.get("/api/dashboard", response_model=DashboardResponse)
-@_cached_data_page
 async def dashboard(request: Request, response: Response):
     """
     Returns all three scores in one call.
@@ -848,7 +709,7 @@ async def dashboard(request: Request, response: Response):
             raise HTTPException(401, "Reconnect Google Health to refresh dashboard data")
         return _demo_dashboard(request)
 
-    client = _google_client(token, request)
+    client = _health_client(token, request)
     today = _client_day(request)
     age = _client_age(request)
     yesterday = today - timedelta(days=1)
@@ -871,7 +732,6 @@ async def dashboard(request: Request, response: Response):
 
 
 @app.get("/api/recovery", response_model=RecoveryResponse)
-@_cached_data_page
 async def recovery_endpoint(request: Request, response: Response, demo: Literal["legacy", "estimate"] = "legacy"):
     token = await _get_token(request, response)
     if not token:
@@ -882,13 +742,12 @@ async def recovery_endpoint(request: Request, response: Response, demo: Literal[
         mock = _demo_dashboard(request)
         return mock.recovery
 
-    client = _google_client(token, request)
+    client = _health_client(token, request)
     today = _client_day(request)
     return await _compute_connected_recovery(client, today, _client_age(request))
 
 
 @app.get("/api/recovery/analytics")
-@_cached_data_page
 async def recovery_analytics_endpoint(request: Request, response: Response,
                                       timeframe: Literal["W", "M", "6M"] = "W",
                                       end_date: date | None = None,
@@ -906,7 +765,7 @@ async def recovery_analytics_endpoint(request: Request, response: Response,
         return await _demo_recovery_analytics(end, timeframe, demo, request)
     previous_start = range_start(range_start(end, timeframe) - timedelta(days=1), timeframe)
     start, _ = baseline_bounds(previous_start)
-    client = _google_client(token, request)
+    client = _health_client(token, request)
     age = _client_age(request)
     sleep_start = min(previous_start, end - timedelta(days=30))
     history, records, need = await asyncio.gather(
@@ -940,14 +799,13 @@ async def recovery_analytics_endpoint(request: Request, response: Response,
 
 
 @app.get("/api/sleep", response_model=SleepResponse)
-@_cached_data_page
 async def sleep_endpoint(request: Request, response: Response):
     token = await _get_token(request, response)
     if not token:
         mock = _demo_dashboard(request)
         return mock.sleep
 
-    client = _google_client(token, request)
+    client = _health_client(token, request)
     today = _client_day(request)
     age = _client_age(request)
     yesterday = today - timedelta(days=1)
@@ -964,11 +822,9 @@ async def awake_heart_rate_endpoint(request: Request, response: Response, day: d
     token = await _get_token(request, response)
     if not token:
         raise HTTPException(401, 'Connect Google Health to view awake heart rate')
-    client = _google_client(token, request)
-    if client.store is None:
-        raise HTTPException(401, 'Reconnect Google Health to establish your account identity')
+    client = _health_client(token, request)
     day = day or _client_day(request) - timedelta(days=1)
-    saved = await asyncio.to_thread(read_baseline, client.store, client.account_key, day, client.strain_timezone)
+    saved = await pg_source.run(read_baseline, client.user_id, day, client.strain_timezone)
     return saved or {'date': str(day), 'status': 'not_calculated', 'value': None}
 
 
@@ -978,9 +834,7 @@ async def recalculate_awake_heart_rate(request: Request, response: Response, sle
     token = await _get_token(request, response)
     if not token:
         raise HTTPException(401, 'Connect Google Health to recalculate awake heart rate')
-    client = _google_client(token, request)
-    if client.store is None:
-        raise HTTPException(401, 'Reconnect Google Health to establish your account identity')
+    client = _health_client(token, request)
     target = sleep_date or _client_day(request)
     if target > datetime.now(client.strain_timezone).date():
         raise HTTPException(400, 'Future sleep dates cannot be recalculated')
@@ -995,14 +849,13 @@ async def recalculate_awake_heart_rate(request: Request, response: Response, sle
 
 
 @app.get("/api/sleep/need")
-@_cached_data_page
 async def sleep_need_endpoint(request: Request, response: Response):
     today = _client_day(request)
     token = await _get_token(request, response)
     if not token and get_session(request):
         raise HTTPException(401, "Reconnect Google Health to refresh sleep data")
     if token:
-        inputs = await _load_sleep_need_inputs(_google_client(token, request), today, _client_age(request))
+        inputs = await _load_sleep_need_inputs(_health_client(token, request), today, _client_age(request))
     else:
         nights = sleep_observations(mock_stage_points(today, 9), today, is_mock=True)
         inputs = demo_sleep_need_inputs(nights, today, _demo_dashboard(request).strain.score_100)
@@ -1016,7 +869,6 @@ async def sleep_need_endpoint(request: Request, response: Response):
 
 
 @app.get("/api/sleep/analytics")
-@_cached_data_page
 async def sleep_analytics_endpoint(request: Request, response: Response, timeframe: Literal["W", "M", "6M"] = "W", demo: bool = False):
     today = _client_day(request)
     start = range_start(today, timeframe)
@@ -1028,7 +880,7 @@ async def sleep_analytics_endpoint(request: Request, response: Response, timefra
     if not token:
         points = mock_stage_points(today, (today - history_start).days + 1)
     else:
-        client = _google_client(token, request)
+        client = _health_client(token, request)
         points = await client.get_sleep_stage_points(history_start, today)
     nights = sleep_observations(points, today, is_mock=not token)
     inputs = (await _load_sleep_need_inputs(client, today, _client_age(request)) if token
@@ -1056,7 +908,7 @@ async def _activity_inputs(request, response, demo, source='home'):
     token = None if demo else await _get_token(request, response)
     if not token and not demo and get_session(request):
         raise HTTPException(401, 'Reconnect Google Health to load activities.')
-    client = _google_client(token or 'demo', request)
+    client = _health_client(token or 'demo', request)
     lower = day - timedelta(days=30)
     age = _client_age(request)
     is_mock = not token
@@ -1077,12 +929,11 @@ async def _activity_inputs(request, response, demo, source='home'):
 
 
 @app.get('/api/home/metrics')
-@_cached_data_page
 async def home_metrics_endpoint(request: Request, response: Response, demo: bool = False):
     day, client, age, is_mock, values, sessions, steps, _ = await _activity_inputs(request, response, demo)
     sleep, health = await asyncio.gather(
-        sleep_analytics_endpoint.__wrapped__(request=request, response=response, timeframe='W', demo=is_mock),
-        asyncio.to_thread(get_mock_health, 'M', day) if is_mock else health_endpoint.__wrapped__(request=request, response=response, timeframe='M'))
+        sleep_analytics_endpoint(request=request, response=response, timeframe='W', demo=is_mock),
+        asyncio.to_thread(get_mock_health, 'M', day) if is_mock else health_endpoint(request=request, response=response, timeframe='M'))
     snapshots = {when: strain_response(value, values, 'demo' if is_mock else 'connected', age, config=STRAIN_CONFIG)
                  for when, value in values.items()}
     current = values[day]
@@ -1101,12 +952,11 @@ async def stress_endpoint(request: Request, response: Response, demo: bool = Fal
         raise HTTPException(400, 'Stress dates cannot be in the future')
     token = None if demo else await _get_token(request, response)
     response.headers['Cache-Control'] = 'no-store'
-    return await stress_monitor(_google_client(token, request) if token else None, day, tz,
+    return await stress_monitor(_health_client(token, request) if token else None, day, tz,
                                 days=int(days), demo=demo or token is None, age=_client_age(request))
 
 
 @app.get('/api/activity')
-@_cached_data_page
 async def activity_endpoint(request: Request, response: Response, id: str, demo: bool = False, source: Literal['home', 'strain'] = 'home'):
     day, client, _, is_mock, values, sessions, _, samples = await _activity_inputs(request, response, demo, source)
     current = values[day]
@@ -1120,7 +970,6 @@ async def activity_endpoint(request: Request, response: Response, id: str, demo:
 
 
 @app.get("/api/sleep/heart-rate")
-@_cached_data_page
 async def sleep_heart_rate_endpoint(
     request: Request, response: Response, night_date: date | None = None, sleep_id: str | None = None,
 ):
@@ -1137,25 +986,19 @@ async def sleep_heart_rate_endpoint(
         demo_now = datetime.fromisoformat(f"{today.isoformat()}T23:59:59+00:00")
         point = select_sleep(points, today, sleep_id, now=demo_now)
         return build_sleep_heart_rate(point, mock_sleep_heart_rate_points(point) if point else [], True)
-    client = _google_client(token, request)
-    try:
-        point = select_sleep(await client.get_sleep_stage_points(start, end), today, sleep_id)
-        if point is None:
-            return build_sleep_heart_rate(None, [], False)
-        interval = point["sleep"]["interval"]
-        readings = await client.get_sleep_heart_rate_points(
-            datetime.fromisoformat(interval["startTime"].replace("Z", "+00:00")),
-            datetime.fromisoformat(interval["endTime"].replace("Z", "+00:00")),
-        )
-        return build_sleep_heart_rate(point, readings, False)
-    except httpx.HTTPStatusError as error:
-        if error.response.status_code == 401:
-            raise HTTPException(401, "Reconnect Google Health to refresh sleep data") from error
-        raise
+    client = _health_client(token, request)
+    point = select_sleep(await client.get_sleep_stage_points(start, end), today, sleep_id)
+    if point is None:
+        return build_sleep_heart_rate(None, [], False)
+    interval = point["sleep"]["interval"]
+    readings = await client.get_sleep_heart_rate_points(
+        datetime.fromisoformat(interval["startTime"].replace("Z", "+00:00")),
+        datetime.fromisoformat(interval["endTime"].replace("Z", "+00:00")),
+    )
+    return build_sleep_heart_rate(point, readings, False)
 
 
 @app.get("/api/sleep/stages/typical-ranges")
-@_cached_data_page
 async def sleep_stage_ranges_endpoint(request: Request, response: Response, days: int = 10):
     if not 1 <= days <= 366:
         raise HTTPException(400, "days must be between 1 and 366")
@@ -1166,19 +1009,12 @@ async def sleep_stage_ranges_endpoint(request: Request, response: Response, days
         if session:
             raise HTTPException(401, "Reconnect Google Health to refresh sleep data")
         return {"is_mock": True, "nights": mock_stage_ranges(today, days), 'estimator': 'personal_stage_ranges'}
-    client = _google_client(token, request)
-    try:
-        user_id = (session or {}).get('health_user_id') or client.account_key
-        nights = await sync_stage_ranges(client, user_id, stage_store(), today - timedelta(days=days - 1), today)
-    except httpx.HTTPStatusError as error:
-        if error.response.status_code == 401:
-            raise HTTPException(401, "Reconnect Google Health to refresh sleep data") from error
-        raise
+    client = _health_client(token, request)
+    nights = await sync_stage_ranges(client, today - timedelta(days=days - 1), today)
     return {"is_mock": False, "nights": nights, 'estimator': 'personal_stage_ranges'}
 
 
 @app.get("/api/sleep/stress", response_model=SleepStressHistoryResponse)
-@_cached_data_page
 async def sleep_stress_endpoint(
     request: Request, response: Response, days: int = 7,
     timeframe: Literal["W", "M", "6M"] | None = None,
@@ -1200,21 +1036,13 @@ async def sleep_stress_endpoint(
     anchor = os.getenv("SLEEP_STRESS_HRV_ANCHOR")
     if anchor not in ("start", "end"):
         anchor = None
-    store = SleepStressStore(os.getenv("SLEEP_STRESS_DB_PATH", os.path.join(
-        os.path.dirname(__file__), "data", "sleep_stress.sqlite3")))
-    try:
-        nights = await compute_connected_sleep_stress(_google_client(token, request), start, today, anchor, store)
-    except httpx.HTTPStatusError as error:
-        if error.response.status_code == 401:
-            raise HTTPException(status_code=401, detail="Reconnect Google Health to refresh sleep data") from error
-        raise
+    nights = await compute_connected_sleep_stress(_health_client(token, request), start, today, anchor)
     return {"is_mock": False, "range_start": start.isoformat(),
             "range_end": today.isoformat(), "nights": nights,
             "totals": summarize_nights(nights)}
 
 
 @app.get("/api/strain/analytics")
-@_cached_data_page
 async def strain_analytics_endpoint(
     request: Request, response: Response, timeframe: Literal["W", "M", "6M"] = "W",
     metric: Literal["strain", "zones_1_3", "zones_4_5", "strength", "steps"] = "strain",
@@ -1229,7 +1057,7 @@ async def strain_analytics_endpoint(
     token = None if demo else await _get_token(request, response)
     if not token and not demo and get_session(request):
         raise HTTPException(401, "Reconnect Google Health to refresh Strain data.")
-    client = _google_client(token or "demo", request)
+    client = _health_client(token or "demo", request)
     age, is_mock = _client_age(request), not token
     if is_mock:
         # Explicit synthetic profile, distinct from missing connected age.
@@ -1264,12 +1092,12 @@ async def training_load_endpoint(request: Request, response: Response, demo: boo
     token = None if demo else await _get_token(request, response)
     if not token and not demo and get_session(request):
         raise HTTPException(401, "Reconnect Google Health to refresh training load.")
-    client = _google_client(token or "demo", request)
+    client = _health_client(token or "demo", request)
     age, ratings = _client_age(request), []
     if token:
         values, _ = await load_strain_days(client, start, end, datetime.now(timezone.utc), age, STRAIN_CONFIG)
-        if client.database is not None:
-            ratings = (await asyncio.to_thread(user_inputs.efforts, client.database, client.db_account['user_id'], start, end))['ratings']
+        if _is_postgres(client):
+            ratings = (await pg_source.run(user_inputs.efforts, client.user_id, start, end))['ratings']
     else:
         age = age if age is not None else 30
         inputs, _ = demo_inputs(start, end, client.strain_timezone)
@@ -1281,7 +1109,6 @@ async def training_load_endpoint(request: Request, response: Response, demo: boo
 
 
 @app.get("/api/strain", response_model=StrainResponse)
-@_cached_data_page
 async def strain_endpoint(request: Request, response: Response, date: Optional[date] = None, demo: bool = False):
     target = date or _client_day(request)
     if target > _client_day(request):
@@ -1289,7 +1116,7 @@ async def strain_endpoint(request: Request, response: Response, date: Optional[d
     token = None if demo else await _get_token(request, response)
     if not token and not demo and get_session(request):
         raise HTTPException(401, "Reconnect Google Health to refresh Strain data.")
-    client = _google_client(token or "demo", request)
+    client = _health_client(token or "demo", request)
     age = _client_age(request)
     if not token:
         age = 30 if age is None else age
@@ -1313,26 +1140,19 @@ async def health_heart_rate_endpoint(request: Request, response: Response):
             latest_heart_rate=mock.latest_heart_rate,
         )
     today = _client_day(request)
-    client = _google_client(token, request)
+    client = _health_client(token, request)
     samples = await client.get_intraday_heart_rate(today, preserve_offset=True)
     result = build_heart_rate_response(samples, today, False)
-    store = getattr(client, 'store', None)
     if _is_postgres(client):
-        # The day's mean over every stored sample (heart_rate_retention keeps the same 30-230 bpm range).
+        # The day's mean over every stored sample in the 30-230 bpm range.
         valid = [bpm for _, bpm in samples if 30 <= bpm <= 230]
         if valid:
             result.daily_average_bpm = math.fsum(valid) / len(valid)
             result.daily_sample_count = len(valid)
-    elif store is not None:
-        summary = await asyncio.to_thread(store.intraday_summary, client.account_key, today)
-        if summary:
-            result.daily_average_bpm = summary['average_bpm']
-            result.daily_sample_count = summary['sample_count']
     return result
 
 
 @app.get("/api/health", response_model=HealthResponse)
-@_cached_data_page
 async def health_endpoint(
     request: Request, response: Response, timeframe: Literal["W", "M", "6M", "1Y"] = "W"
 ):
@@ -1341,14 +1161,13 @@ async def health_endpoint(
         return get_mock_health(timeframe, _client_day(request))
     today = _client_day(request)
     start = range_start(today, timeframe)
-    client = _google_client(token, request)
+    client = _health_client(token, request)
     previous_start = range_start(start - timedelta(days=1), timeframe)
     history = await client.get_health_history(previous_start - timedelta(days=14), today)
     return build_health_response(history, [], start, today, timeframe, False, _client_age(request))
 
 
 @app.get("/api/sleep/consistency", response_model=SleepTrendResponse)
-@_cached_data_page
 async def sleep_consistency_endpoint(
     request: Request, response: Response, timeframe: Literal["W", "M", "6M", "1Y"] = "W"
 ):
@@ -1357,13 +1176,12 @@ async def sleep_consistency_endpoint(
         return get_mock_sleep_consistency_trend(timeframe, _client_day(request))
     today = _client_day(request)
     start = range_start(today, timeframe)
-    client = _google_client(token, request)
+    client = _health_client(token, request)
     history = await client.get_sleep_trend_history(start - timedelta(days=6), today)
     return build_sleep_trend(history, start, today, timeframe, "consistency", False)
 
 
 @app.get("/api/sleep/consistency/score", response_model=SleepConsistencyScoreResponse)
-@_cached_data_page
 async def sleep_consistency_score_endpoint(
     request: Request, response: Response, timeframe: Literal["W", "M", "6M", "Y"] = "W"
 ):
@@ -1377,13 +1195,12 @@ async def sleep_consistency_score_endpoint(
         return build_consistency_scores(records, today, timeframe, True)
     start = range_start(today, timeframe)
     previous_start = range_start(start - timedelta(days=1), timeframe)
-    client = _google_client(token, request)
+    client = _health_client(token, request)
     history = await client.get_main_sleep_timing_history(previous_start - timedelta(days=4), today)
     return build_consistency_scores(history, today, timeframe, False)
 
 
 @app.get("/api/sleep/efficiency", response_model=SleepTrendResponse)
-@_cached_data_page
 async def sleep_efficiency_endpoint(
     request: Request, response: Response, timeframe: Literal["W", "M", "6M", "1Y"] = "W"
 ):
@@ -1396,43 +1213,6 @@ async def sleep_efficiency_endpoint(
         return build_sleep_trend(records, start, today, timeframe, "efficiency", True)
     today = _client_day(request)
     start = range_start(today, timeframe)
-    client = _google_client(token, request)
+    client = _health_client(token, request)
     history = await client.get_sleep_trend_history(start, today)
     return build_sleep_trend(history, start, today, timeframe, "efficiency", False)
-
-
-async def _prepare_sleep_pages(request: Request):
-    """Build the standard Sleep/Recovery views before freezing the daily results."""
-    views = [
-        ('/api/sleep', sleep_endpoint, {}),
-        ('/api/sleep/need', sleep_need_endpoint, {}),
-        ('/api/sleep/heart-rate', sleep_heart_rate_endpoint, {}),
-        ('/api/sleep/stages/typical-ranges', sleep_stage_ranges_endpoint, {}),
-        ('/api/recovery', recovery_endpoint, {'demo': 'estimate'}),
-        ('/api/recovery', recovery_endpoint, {'demo': 'legacy'}),
-        ('/api/sleep/stress', sleep_stress_endpoint, {}),
-    ]
-    for timeframe in ('W', 'M', '6M'):
-        views.extend([
-            ('/api/sleep/analytics', sleep_analytics_endpoint, {'timeframe': timeframe}),
-            ('/api/sleep/stress', sleep_stress_endpoint, {'timeframe': timeframe}),
-            ('/api/recovery/analytics', recovery_analytics_endpoint, {'timeframe': timeframe}),
-        ])
-    for timeframe in ('W', 'M', '6M', '1Y'):
-        views.extend([
-            ('/api/sleep/consistency', sleep_consistency_endpoint, {'timeframe': timeframe}),
-            ('/api/sleep/efficiency', sleep_efficiency_endpoint, {'timeframe': timeframe}),
-            ('/api/sleep/consistency/score', sleep_consistency_score_endpoint,
-             {'timeframe': 'Y' if timeframe == '1Y' else timeframe}),
-        ])
-    token = await _get_token(request, Response())
-    client = _google_client(token, request)
-    today = _client_day(request)
-    point = select_sleep(await client.get_sleep_stage_points(today, today), today)
-    if point:
-        views.append(('/api/sleep/heart-rate', sleep_heart_rate_endpoint,
-                      {'night_date': today, 'sleep_id': point['name']}))
-    for path, function, parameters in views:
-        scope = {**request.scope, 'path': path, 'raw_path': path.encode(), 'query_string': b'',
-                 'state': {**request.scope.get('state', {}), 'prepare_sleep': True}}
-        await function(request=Request(scope), response=Response(), **parameters)

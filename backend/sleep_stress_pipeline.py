@@ -1,17 +1,42 @@
-"""Fetch, adapt, score, and upsert connected sleep stress nights."""
+"""Read, adapt, score and (with a configured HRV anchor) save connected sleep stress nights."""
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+import json
 
-from google_health_client import GoogleHealthClient
-from sleep_stress import adapt_google_hr, adapt_google_hrv, adapt_google_sleep, prepare_night, score_night
-from sleep_stress_store import SleepStressStore
+from health_reader import HealthReader
+from sleep_stress import NightWindows, adapt_google_hr, adapt_google_hrv, adapt_google_sleep, prepare_night, score_night
+
+
+def save_night(conn, user_id: int, result: dict, source: NightWindows) -> None:
+    """Upserts a night's result and replaces the windows it was scored from."""
+    with conn.transaction():
+        conn.execute(
+            'INSERT INTO sleep_stress_results (user_id, sleep_id, night_date, computed_at, algo_version, payload) '
+            'VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (user_id, sleep_id) DO UPDATE SET '
+            'night_date = excluded.night_date, computed_at = excluded.computed_at, '
+            'algo_version = excluded.algo_version, payload = excluded.payload',
+            (user_id, result['sleep_id'], date.fromisoformat(str(result['night_date'])),
+             datetime.fromisoformat(result['computed_at']), result['algo_version'], json.dumps(result)))
+        conn.execute('DELETE FROM sleep_stress_windows WHERE user_id = %s AND sleep_id = %s', (user_id, result['sleep_id']))
+        for window in source.windows:
+            conn.execute('INSERT INTO sleep_stress_windows (user_id, sleep_id, start_at, end_at, stage, ln_hrv, hr, minutes) '
+                         'VALUES (%s, %s, %s, %s, %s, %s, %s, %s)',
+                         (user_id, result['sleep_id'], window.start_utc, window.end_utc, window.stage, window.ln_hrv,
+                          window.hr, window.minutes))
+
+
+def saved_night(conn, user_id: int, sleep_id: str) -> dict | None:
+    row = conn.execute('SELECT payload FROM sleep_stress_results WHERE user_id = %s AND sleep_id = %s',
+                       (user_id, sleep_id)).fetchone()
+    return row[0] if row else None
 
 
 async def compute_connected_sleep_stress(
-    client: GoogleHealthClient, start: date, end: date, anchor: str | None, store: SleepStressStore,
+    client: HealthReader, start: date, end: date, anchor: str | None,
 ) -> list[dict]:
+    """Scores start..end. With a configured anchor each night is saved for the client's user (when it has one)."""
     raw_sleep, raw_hrv, raw_hr = await client.get_sleep_stress_points(start - timedelta(days=14), end)
     samples = [adapt_google_hr(point) for point in raw_hr]
     candidates = {}
@@ -27,7 +52,9 @@ async def compute_connected_sleep_stress(
             scored["alignment_verified"] = anchor is not None
             scored['anchor_verification'] = 'operator_configured' if anchor else 'unconfigured'
             if anchor:
-                store.upsert(scored, item, account=getattr(client, 'account_key', None))
+                if getattr(client, 'user_id', None) is not None:
+                    from pg_source import run
+                    await run(save_night, client.user_id, scored, item)
             else:
                 other = next(n for n in candidates["end"] if n.night.sleep_id == item.night.sleep_id)
                 alternative = score_night(other, candidates["end"])
@@ -45,18 +72,4 @@ async def compute_connected_sleep_stress(
                 scored["confidence"] = "low"
                 scored['withheld_reason'] = 'hrv_anchor_unconfigured'
             nights.append(scored)
-            if getattr(client, 'database', None) is not None:
-                from health_results import Results
-                from health_database import epoch
-                db, user = client.database, client.db_account['user_id']
-                Results(db, user, item.night.night_date).sleep_stress({'nights': [scored]})
-                with db.connect() as conn:
-                    row = conn.execute('SELECT r.calc_run_id FROM sleep_stress_results r JOIN calc_runs c USING(calc_run_id) JOIN sleep_sessions s USING(sleep_session_id) WHERE r.user_id=? AND s.provider_sleep_id=? AND c.is_current=1 ORDER BY c.calc_run_id DESC LIMIT 1', (user, item.night.sleep_id)).fetchone()
-                    if row:
-                        rid = row[0]
-                        conn.execute('DELETE FROM sleep_stress_windows WHERE calc_run_id=?', (rid,))
-                        conn.execute('UPDATE sleep_stress_results SET valid_window_count=? WHERE calc_run_id=?', (len(item.windows) if anchor else 0, rid))
-                        for window in item.windows:
-                            high = None if scored.get('stress_pct') is None else int(any(epoch(e['start']) <= epoch(window.start_utc) < epoch(e['end']) for e in scored.get('episodes', [])))
-                            conn.execute('INSERT INTO sleep_stress_windows VALUES (?,?,?,?,?,?)', (rid, epoch(window.start_utc), epoch(window.end_utc), window.stage, int(anchor is not None), high))
     return nights

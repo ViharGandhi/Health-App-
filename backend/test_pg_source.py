@@ -1,5 +1,5 @@
 """pg_source: Google-shaped fixtures -> sync.map + upsert into ojas_test -> PostgresHealthClient must return what
-GoogleHealthClient's parsers return for the same fixtures (no network; per-test rollback)."""
+HealthReader's parsers return for the same fixtures (no network; per-test rollback)."""
 import asyncio
 from contextlib import nullcontext
 from datetime import date, datetime, timedelta, timezone
@@ -7,8 +7,8 @@ import re
 
 import pytest
 
-from google_health_client import GoogleHealthClient
-from health_read_store import clock, point_clock
+from health_reader import HealthReader
+from health_reader import clock, point_clock
 from sleep_rhr import METHOD
 from sync.client import TimeWindow
 from sync.map import map_heart_rate
@@ -46,11 +46,10 @@ def google_filter(point, expression):
     return stamp is not None and (lower is None or lower <= stamp) and stamp < upper
 
 
-class FixtureClient(GoogleHealthClient):
-    """GoogleHealthClient answering from in-memory fixtures (the shapes Google returns)."""
+class FixtureClient(HealthReader):
+    """A HealthReader answering from in-memory fixtures (the shapes Google returns)."""
 
     def __init__(self, points, steps):
-        super().__init__('fixture')
         self.points, self.steps = points, steps
 
     async def _points(self, data_type, filter_expr, *, reconcile=True):
@@ -170,7 +169,7 @@ def test_intraday_heart_rate_matches_including_own_offsets(source):
             expected = run(google.get_intraday_heart_rate(first, last, preserve_offset=preserve))
             assert run(pg.get_intraday_heart_rate(first, last, preserve_offset=preserve)) == expected
             # The fast path equals the inherited parser over rebuilt points.
-            assert run(GoogleHealthClient.get_intraday_heart_rate(pg, first, last, preserve_offset=preserve)) == expected
+            assert run(HealthReader.get_intraday_heart_rate(pg, first, last, preserve_offset=preserve)) == expected
     assert len(run(pg.get_intraday_heart_rate(DAYS[2]))) == 2880
     sleep = run(google.get_sleep_stage_points(DAYS[2], DAYS[2]))[0]['sleep']['interval']
     a, b = (datetime.fromisoformat(sleep[k].replace('Z', '+00:00')) for k in ('startTime', 'endTime'))
@@ -207,11 +206,9 @@ def test_samples_levels_and_stress_points_match(source):
     expression = f'{field} >= "{start.isoformat()}" AND {field} < "{(start + timedelta(days=3)).isoformat()}"'
     assert (run(pg._points('heart-rate-variability', expression))
             == run(google._points('heart-rate-variability', expression)))
-    # "Fresh" reads come from storage as well; Google is never called (the session blocks HTTP anyway).
-    assert run(pg._fetch_points('exercise', f'exercise.interval.civil_start_time >= "{DAYS[2]}" AND '
-                                f'exercise.interval.civil_start_time < "{DAYS[3]}"')) == [build_points()[0]['exercise'][0]]
-    with pytest.raises(RuntimeError):
-        run(pg.get_health_user_id())
+    # Exercise points are the stored raw Google points.
+    assert run(pg._points('exercise', f'exercise.interval.civil_start_time >= "{DAYS[2]}" AND '
+                          f'exercise.interval.civil_start_time < "{DAYS[3]}"')) == [build_points()[0]['exercise'][0]]
 
 
 def test_resting_hr_comes_only_from_sleep_rhr(pg, source, user):

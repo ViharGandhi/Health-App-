@@ -11,6 +11,7 @@ from sleep_consistency import (
 )
 from sleep_efficiency import SleepEfficiencyCalculator
 from sleep_trends import build_consistency_scores, build_sleep_trend, range_start
+from reader_testing import serve_reader
 
 
 def sleep_record(day, bedtime_minutes=0, wake_minutes=0, asleep=440, period=500):
@@ -185,7 +186,7 @@ class SleepTrendTests(unittest.TestCase):
             "get_sleep_trend_history": AsyncMock(return_value=[]),
             "get_main_sleep_timing_history": AsyncMock(return_value=[]),
         })()
-        with patch("main._get_token", new=AsyncMock(return_value="token")), patch("main.GoogleHealthClient", return_value=client):
+        with patch("main._get_token", new=AsyncMock(return_value="token")), serve_reader(client):
             for metric in ("efficiency", "consistency"):
                 response = TestClient(app).get(f"/api/sleep/{metric}?timeframe=1Y")
                 self.assertEqual(response.status_code, 200)
@@ -207,7 +208,7 @@ class SleepTrendTests(unittest.TestCase):
         client = type("Client", (), {
             "get_main_sleep_timing_history": AsyncMock(return_value=records),
         })()
-        with patch("main._get_token", new=AsyncMock(return_value="token")), patch("main.GoogleHealthClient", return_value=client):
+        with patch("main._get_token", new=AsyncMock(return_value="token")), serve_reader(client):
             response = TestClient(app).get("/api/sleep/consistency/score?timeframe=W",
                                            headers={"X-User-Date": today.isoformat()})
         self.assertEqual(response.status_code, 200)

@@ -1,14 +1,11 @@
-"""Endpoints with DATA_BACKEND=postgres: a signed-in account with a Postgres grant reads ojas_test, never Google
-(outbound HTTP is blocked by the test session), without page snapshots; demo mode and the legacy flag unchanged."""
-from contextlib import nullcontext
-from datetime import timedelta
+"""Endpoints on Postgres: a signed-in account with a live Postgres grant reads ojas_test, never Google (outbound HTTP
+is blocked by the test session); an account without one must reconnect; demo mode never reads Postgres."""
 from unittest.mock import AsyncMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
 
 import main
-import pg_source
 import strain_days
 from sync.sync import set_state
 from test_pg_source import DAYS, TZ, build_points, lm, store
@@ -17,11 +14,8 @@ HEADERS = {'x-user-date': DAYS[-1].isoformat(), 'x-user-timezone': TZ, 'x-user-a
 
 
 @pytest.fixture
-def app_client(pg, tmp_path, monkeypatch):
-    monkeypatch.setenv('DATA_BACKEND', 'postgres')
-    monkeypatch.setenv('HEALTH_DATA_DB_PATH', str(tmp_path / 'health_cache.sqlite3'))
-    monkeypatch.setenv('HEALTH_DB_PATH', str(tmp_path / 'health.sqlite3'))
-    monkeypatch.setattr(pg_source, 'connection_provider', lambda: nullcontext(pg))
+def app_client(pg, monkeypatch):
+    monkeypatch.setattr(main.pg_source, 'database_configured', lambda: True)
     strain_days._recent.clear()
     user = pg.execute("INSERT INTO users (google_health_user_id, time_zone) VALUES ('health-1', %s) RETURNING user_id",
                       (TZ,)).fetchone()[0]
@@ -34,15 +28,14 @@ def app_client(pg, tmp_path, monkeypatch):
         yield client, user, points
 
 
-def test_scored_endpoints_read_postgres_without_google_or_page_snapshots(pg, app_client):
+def test_scored_endpoints_read_postgres_without_google(pg, app_client):
     client, user, points = app_client
     for path in ('/api/recovery', '/api/strain', '/api/sleep', '/api/dashboard', '/api/strain/analytics',
                  '/api/home/metrics', '/api/health', '/api/sleep/analytics', '/api/stress', '/api/training-load',
                  '/api/sleep/heart-rate', '/api/sleep/consistency/score', '/api/health/heart-rate'):
         response = client.get(path, headers=HEADERS)
         assert response.status_code == 200, (path, response.text)
-        assert 'X-Data-Cache' not in response.headers, path
-        assert response.headers['X-Google-Requests'] == '0', path
+        assert response.headers['Server-Timing'].startswith('api;dur='), path
     recovery = client.get('/api/recovery', headers=HEADERS).json()
     hrv = points['daily-heart-rate-variability'][-1]['dailyHeartRateVariability']
     assert recovery['is_mock'] is False and recovery['today_hrv'] == hrv['averageHeartRateVariabilityMilliseconds']
@@ -71,36 +64,57 @@ def test_strain_reads_finalize_past_days_once_their_heart_rate_is_synced(pg, app
     assert again.json()['strain'] == first['strain'] and again.json()['params'] == first['params']
 
 
-def test_sync_status_and_refresh_use_the_worker_not_google(pg, app_client):
+def test_inputs_profile_and_awake_heart_rate_are_the_users_rows(pg, app_client):
     client, user, _ = app_client
-    set_state(pg, user, 'sleep', last_success_at=lm(DAYS[-1]))
-    status = client.get('/api/data/status', headers=HEADERS).json()
-    assert status['stored_ranges'] == 1 and status['last_synced_at'].startswith('2026-09-')
-    with patch('sync.worker.request_sync') as request_sync:
-        synced = client.post('/api/data/sync', params={'session': 'tab-1'}, headers=HEADERS).json()
-        assert synced['synced'] is False and request_sync.call_args.args == (user,)
-        assert client.post('/api/data/refresh', headers=HEADERS).json() == {'refresh_requested': True}
-        assert request_sync.call_args.kwargs == {'force': True}
+    day = DAYS[-1].isoformat()
+    assert client.put('/api/checkins', headers=HEADERS, json={'date': day, 'feeling': 4}).json() == {'date': day, 'feeling': 4}
+    assert client.get('/api/checkins', headers=HEADERS).json() == {'checkins': [{'date': day, 'feeling': 4}]}
+    saved = client.put('/api/effort', headers=HEADERS, json={'activity_id': 'run-1', 'date': day, 'rpe': 5, 'minutes': 30})
+    assert saved.json() == {'activity_id': 'run-1', 'date': day, 'rpe': 5, 'minutes': 30.0, 'load': 150}
+    assert client.get('/api/effort', headers=HEADERS).json()['daily_load'] == {day: 150}
+    assert client.get('/api/training-load', headers=HEADERS).status_code == 200
+    assert client.delete('/api/effort/run-1', headers=HEADERS).json() == {'deleted': True}
+    assert pg.execute('SELECT count(*) FROM morning_checkins WHERE user_id = %s', (user,)).fetchone()[0] == 1
+    profile = client.get('/api/profile', headers=HEADERS).json()
+    assert profile == {'user_id': user, 'birth_date': None, 'age': None, 'sex': 'unknown', 'timezone': TZ,
+                       'profile_version_id': None}
+    profile = client.put('/api/profile', headers=HEADERS, json={'birth_date': '1990-01-01'}).json()
+    assert profile['birth_date'] == '1990-01-01' and profile['age'] == 36 and profile['profile_version_id'] is not None
+    # The saved age now drives Strain (over the header's 30).
+    assert client.get('/api/strain', headers=HEADERS).json()['age_used'] == 36
+    pg.execute("INSERT INTO awake_heart_rate (user_id, day, time_zone, payload) VALUES (%s, %s, %s, %s)",
+               (user, DAYS[-2], TZ, '{"date": "x", "status": "ok", "value": 70}'))
+    assert client.get('/api/health/awake-heart-rate', headers=HEADERS).json()['value'] == 70
+    assert client.get('/api/health/awake-heart-rate', params={'day': DAYS[0].isoformat()},
+                      headers=HEADERS).json()['status'] == 'not_calculated'
 
 
-def test_legacy_flag_and_accounts_without_a_grant_keep_the_legacy_client(pg, app_client, monkeypatch):
+def test_a_session_without_a_live_grant_must_reconnect(pg, app_client):
     client, user, _ = app_client
-    with patch('main._postgres_client', side_effect=AssertionError('postgres selected')):
-        monkeypatch.setenv('DATA_BACKEND', 'legacy')
-        assert client.get('/api/data/status', headers=HEADERS).status_code == 200
-        monkeypatch.setenv('DATA_BACKEND', 'postgres')
-        pg.execute('UPDATE oauth_tokens SET revoked_at = now() WHERE user_id = %s', (user,))
-        assert client.get('/api/data/status', headers=HEADERS).status_code == 200
+    pg.execute('UPDATE oauth_tokens SET revoked_at = now() WHERE user_id = %s', (user,))
+    for path in ('/api/recovery', '/api/strain', '/api/checkins', '/api/profile'):
+        response = client.get(path, headers=HEADERS)
+        assert response.status_code == 401 and 'Reconnect' in response.json()['detail'], path
+    with patch('main.get_session', return_value={'access_token': 'x'}):
+        response = client.get('/api/recovery', headers=HEADERS)
+        assert response.status_code == 401 and 'identity missing' in response.json()['detail']
+
+
+def test_an_unconfigured_database_is_a_clear_503(pg, app_client, monkeypatch):
+    client, _, _ = app_client
+    monkeypatch.setattr(main.pg_source, 'database_configured', lambda: False)
+    response = client.get('/api/recovery', headers=HEADERS)
+    assert response.status_code == 503 and 'not configured' in response.json()['detail']
 
 
 def test_demo_mode_is_unchanged(pg, app_client):
     client, _, _ = app_client
     with patch('main.get_session', return_value=None), patch('main._get_token', AsyncMock(return_value=None)), \
-            patch('main._postgres_user', side_effect=AssertionError('postgres')):
+            patch('main.pg_source.connection_provider', side_effect=AssertionError('postgres')):
         for path in ('/api/recovery', '/api/strain', '/api/dashboard'):
             response = client.get(path, headers=HEADERS)
             assert response.status_code == 200 and response.json().get('is_mock', True) is not False, path
-    # Explicit demo on a signed-in session never reads Postgres either.
-    with patch('main._postgres_user', side_effect=AssertionError('postgres')), \
+    # Explicit demo on a signed-in session reads only the saved profile, never health data.
+    with patch('main.PostgresHealthClient', side_effect=AssertionError('postgres')), \
             patch('main._get_token', AsyncMock(return_value=None)):
         assert client.get('/api/strain', params={'demo': 'true'}, headers=HEADERS).json()['mode'] == 'demo'

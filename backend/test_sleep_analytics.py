@@ -6,6 +6,8 @@ import unittest
 from unittest.mock import patch, AsyncMock
 from types import SimpleNamespace
 
+from reader_testing import serve_reader
+
 from fastapi.testclient import TestClient
 from main import app
 from mock_sleep_stage_ranges import mock_stage_points
@@ -114,7 +116,7 @@ class SleepAnalyticsTests(unittest.TestCase):
         inputs = SleepNeedInputs({day - timedelta(days=1): 350},
                                  {day - timedelta(days=1): 0, day - timedelta(days=2): 0}, {})
         with patch('main._get_token', AsyncMock(return_value='connected')), \
-             patch('main.GoogleHealthClient.get_sleep_stage_points', AsyncMock(return_value=points)), \
+             serve_reader(SimpleNamespace(get_sleep_stage_points=AsyncMock(return_value=points))), \
              patch('main._load_sleep_need_inputs', AsyncMock(return_value=inputs)), \
              patch('main._compute_real_sleep', AsyncMock(return_value=current)):
             client = TestClient(app)

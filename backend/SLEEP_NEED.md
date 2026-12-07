@@ -65,5 +65,5 @@ calculation. Live Google/device verification remains pending access.
 From the repository root with `backend` on `PYTHONPATH`:
 
 ```text
-python -m unittest backend.test_sleep_need backend.test_sleep_need_integration backend.test_sleep_analytics backend.test_google_health_client
+python -m unittest backend.test_sleep_need backend.test_sleep_need_integration backend.test_sleep_analytics backend.test_health_reader
 ```

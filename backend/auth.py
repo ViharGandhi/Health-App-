@@ -245,11 +245,6 @@ async def callback(request: Request, code: str = "", error: str = "", state: str
     health_user_id = identity.get('healthUserId') if isinstance(identity, dict) else None
     if not isinstance(health_user_id, str) or not health_user_id.strip():
         return RedirectResponse(f"{FRONTEND_URL}/connect?error=health_access_failed")
-    # Establish the permanent database mapping before declaring login complete.
-    # Email is profile information; access tokens are temporary credentials.
-    from google_health_client import GoogleHealthClient
-    health_client = GoogleHealthClient(tokens['access_token'], cache=True, account_id=health_user_id)
-
     # Fetch user profile
     async with httpx.AsyncClient() as client:
         user_resp = await client.get(
@@ -266,13 +261,8 @@ async def callback(request: Request, code: str = "", error: str = "", state: str
         "user_email":    user_info.get("email", ""),
         "user_name":     user_info.get("name", ""),
     }
-    if health_client.database is not None:
-        account = health_client.database.ensure_account(health_user_id, email=session_data['user_email'], name=session_data['user_name'])
-        health_client.database.save_credentials(account['provider_account_id'], session_data)
-        with health_client.database.connect() as conn:
-            conn.execute("UPDATE provider_accounts SET status='active',disconnected_at=NULL WHERE provider_account_id=?", (account['provider_account_id'],))
-
-    # The Postgres sync keeps its own encrypted copy of the grant (offline access, so it can refresh).
+    # The account (keyed by the Google Health identity, never email) and its grant live in Postgres: the sync
+    # worker keeps an encrypted copy of the tokens (offline access, so it can refresh).
     await asyncio.to_thread(_store_sync_grant, health_user_id, tokens, session_data['user_email'], session_data['user_name'])
 
     response = RedirectResponse(f"{FRONTEND_URL}/?connected=true")
@@ -342,14 +332,6 @@ async def disconnect(request: Request):
     """Clear session cookie — user returns to mock mode."""
     session = get_session(request) or {}
     if session.get('health_user_id'):
-        from health_database import database
-        db = database()
-        account = db.account(session['health_user_id'])
-        if account:
-            with db.connect() as conn:
-                conn.execute("UPDATE provider_accounts SET status='disconnected',disconnected_at=? WHERE provider_account_id=?", (int(time.time()), account['provider_account_id']))
-                conn.execute('DELETE FROM provider_credentials WHERE provider_account_id=?', (account['provider_account_id'],))
-                conn.execute('UPDATE scheduled_jobs SET enabled=0 WHERE provider_account_id=?', (account['provider_account_id'],))
         await asyncio.to_thread(_forget_sync_grant, session['health_user_id'])
     response = JSONResponse({"disconnected": True})
     clear_session(response)

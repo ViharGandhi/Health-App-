@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock
 import pytest
 from hypothesis import given, settings, strategies as st
 
-from google_health_client import GoogleHealthClient, _valid_sleep_summary
+from health_reader import HealthReader, _valid_sleep_summary
 from mock_sleep_stage_ranges import mock_stage_points
 from sleep_heart_rate import build_sleep_heart_rate
 from sleep_stress import adapt_google_hr, adapt_google_hrv
@@ -30,7 +30,7 @@ def test_sample_adapters_never_coerce_booleans_to_numbers(adapter, value, second
                     'rootMeanSquareOfSuccessiveDifferencesMilliseconds': value}}
             adapt_google_hrv([point(stamp), point(stamp + timedelta(minutes=5))], 'start')
         else:
-            client = GoogleHealthClient('synthetic')
+            client = HealthReader()
             client._points = AsyncMock(return_value=[hr])
             asyncio.run(client.get_intraday_heart_rate(DAY))
 

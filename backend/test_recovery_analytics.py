@@ -12,6 +12,7 @@ from mock_data import get_mock_dashboard
 from mock_recovery import MockRecoveryClient
 from recovery_analytics import build_recovery_analytics, mock_recovery_history, typical_ranges
 from recovery_score import recovery_from_history
+from reader_testing import serve_reader
 
 
 DAY = date(2026, 10, 4)
@@ -109,7 +110,7 @@ class RecoveryAnalyticsTests(unittest.TestCase):
         client.points['daily-oxygen-saturation'] = []
         expected = asyncio.run(_compute_connected_recovery(client, DAY, 30))
         client.calls.clear()
-        with patch('main._get_token', new=AsyncMock(return_value='token')), patch('main.GoogleHealthClient', return_value=client):
+        with patch('main._get_token', new=AsyncMock(return_value='token')), serve_reader(client):
             response = TestClient(app).get('/api/recovery/analytics', headers={'X-User-Date': DAY.isoformat(), 'X-User-Age': '30'})
         self.assertEqual(response.status_code, 200)
         data = response.json()

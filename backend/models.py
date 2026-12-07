@@ -2,7 +2,7 @@
 models.py
 =========
 Pydantic request/response models for all API endpoints.
-Shared between main.py, google_health_client.py, and mock_data.py.
+Shared between main.py and mock_data.py.
 """
 
 from __future__ import annotations

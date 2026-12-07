@@ -584,7 +584,7 @@ class GoogleSource:
 
 def write_sleep_rhr(db, user_id: int, now: Callable[[], float] = _now_ms) -> list[str]:
     """Ojas addition: computes and stores sleep_rhr once for every processed main sleep (with an asleep summary,
-    as sleep_sync.py requires) that has no row yet and whose heart rate is fetched. Returns the days written."""
+    as the old sleep sync required) that has no row yet and whose heart rate is fetched. Returns the days written."""
     from sleep_rhr import calculate_sleep_rhr
     through = get_state(db, user_id, 'heart-rate')
     if through is None or through['synced_through'] is None:

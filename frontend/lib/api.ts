@@ -6,6 +6,7 @@
 
 import type { DashboardData, RecoveryData, RecoveryAnalytics, RecoveryDemo, RecoveryRange, SleepData, StrainData, AuthStatus, HealthData, SleepConsistencyScore, SleepStressHistory, SleepStageRangeHistory, SleepHeartRate, EffortHistory, EffortRating, MorningCheckin, TrainingLoad } from './types';
 import { RequestCache } from './requestCache';
+import type { SyncStatus } from './syncStatus';
 import { trackSyncActivity } from './syncActivity';
 
 const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:8000';
@@ -68,9 +69,16 @@ async function apiFetch<T>(path: string, day?: string): Promise<T> {
   }
   return res.json() as Promise<T>;
   };
-  // Training load reflects effort ratings, which must show as soon as they are saved.
-  if (path.startsWith('/api/auth/') || path.startsWith('/api/data/') || path.startsWith('/api/training-load')) return fetchData();
-  return responses.get(JSON.stringify([BACKEND_URL, path, headers]), fetchData, path.startsWith('/api/stress?') ? 30000 : 120000);
+  // Reads come from the backend's Postgres store; identical reads already in flight share one request.
+  if (path.startsWith('/api/auth/') || path.startsWith('/api/sync')) return fetchData();
+  return responses.get(JSON.stringify([BACKEND_URL, path, headers]), fetchData);
+}
+
+/** New synced data: drop shared in-flight reads and tell open pages to reload (the ojas:* events they listen to). */
+export function announceNewData() {
+  responses.clear();
+  window.dispatchEvent(new CustomEvent('ojas:dynamic-sync'));
+  window.dispatchEvent(new CustomEvent('ojas:sleep-sync'));
 }
 
 export const api = {
@@ -177,53 +185,18 @@ export const api = {
 
   saveProfile: (birthDate: string) => inputFetch<{ birth_date: string | null; age: number | null }>('PUT', '/api/profile', { birth_date: birthDate }),
 
-  getDataStatus: () => apiFetch<{ last_synced_at: string | null; stored_ranges: number }>('/api/data/status'),
+  /** Sync progress; the server also starts an on-open sync unless the last one finished under 5 minutes ago. */
+  getSyncStatus: () => apiFetch<SyncStatus>('/api/sync/status'),
 
-  recalculateSleepAwakeHeartRate: async (): Promise<{ sleep: SleepData }> => trackSyncActivity(async () => {
-    const today = new Date();
-    const age = storedAge();
-    const response = await fetch(`${BACKEND_URL}/api/sleep/awake-heart-rate/recalculate`, {
-      method: 'POST', credentials: 'include', signal: AbortSignal.timeout(180000),
-      headers: {
-        'X-User-Date': `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`,
-        'X-User-Timezone': Intl.DateTimeFormat().resolvedOptions().timeZone,
-        ...(age ? { 'X-User-Age': age } : {}),
-        ...maxHrHeader(),
-      },
+  /** "Sync now": a forced sync, answered when it has finished (or after 60 s while it carries on). The sync
+   * indicator (DynamicSync) then reads the status and has pages reload when the run brought new data. */
+  syncNow: async (): Promise<{ ok: boolean; error: string | null; changed?: boolean }> => trackSyncActivity(async () => {
+    const response = await fetch(`${BACKEND_URL}/api/sync`, {
+      method: 'POST', credentials: 'include', signal: AbortSignal.timeout(90000),
     });
-    if (!response.ok) {
-      const body = await response.json().catch(() => null);
-      throw new Error(body?.detail || 'Could not recalculate awake heart rate. Try again.');
-    }
-    const result = await response.json();
-    responses.clear();
-    window.dispatchEvent(new CustomEvent('ojas:sleep-sync'));
-    return result;
-  }),
-
-  syncNow: async () => {
-    await api.syncDynamic(true, crypto.randomUUID());
-  },
-
-  syncDynamic: async (force: boolean, session: string, homeVisit = false) => trackSyncActivity(async () => {
-    const today = new Date();
-    const age = storedAge();
-    const response = await fetch(`${BACKEND_URL}/api/data/sync?${new URLSearchParams({ force: String(force), session, home_visit: String(homeVisit) })}`, {
-      method: 'POST', credentials: 'include', signal: AbortSignal.timeout(120000),
-      headers: { 'X-User-Timezone': Intl.DateTimeFormat().resolvedOptions().timeZone,
-        'X-User-Date': `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`,
-        ...(age ? { 'X-User-Age': age } : {}), ...maxHrHeader() },
-    });
-    if (response.status === 401) return { synced: false, connected: false };
-    if (!response.ok) throw new Error('Activity sync failed. Saved stats are still available.');
-    const result = await response.json() as { synced: boolean; data_updated?: boolean; sleep_updated?: boolean; cursor: string | null; completed: number | null };
-    window.dispatchEvent(new CustomEvent('ojas:sync-status', { detail: { completed: result.completed } }));
-    if (result.synced || result.data_updated) {
-      responses.clear();
-      window.dispatchEvent(new CustomEvent('ojas:dynamic-sync', { detail: { completed: result.completed } }));
-      if (result.sleep_updated) window.dispatchEvent(new CustomEvent('ojas:sleep-sync'));
-    }
-    return { ...result, connected: true };
+    const result = await response.json().catch(() => null) as { ok?: boolean; error?: string | null; changed?: boolean; detail?: string } | null;
+    if (!response.ok || !result) throw new Error(result?.error || result?.detail || 'Sync could not start.');
+    return { ok: Boolean(result.ok), error: result.error ?? null, changed: result.changed };
   }),
 
   /** Start Google OAuth flow (redirects browser to Google) */

@@ -6,13 +6,13 @@ from datetime import date, datetime, timedelta, timezone
 import unittest
 from unittest.mock import AsyncMock, patch
 
-import httpx
 from fastapi.testclient import TestClient
 
-from google_health_client import GoogleHealthClient, WEARABLES
+from health_reader import HealthReader
 from main import app
 from mock_sleep_stage_ranges import mock_stage_points
 from sleep_heart_rate import build_sleep_heart_rate, select_sleep, mock_sleep_heart_rate_points
+from reader_testing import serve_reader
 
 
 DAY = date(2026, 9, 30)
@@ -99,20 +99,13 @@ class SleepHeartRateTests(unittest.TestCase):
         unflagged["sleep"]["interval"]["startTime"] = "2026-09-29T20:00:00Z"
         self.assertEqual(select_sleep([unflagged, main], DAY), main)
 
-    def test_google_query_uses_physical_boundaries_wearables_and_all_pages(self):
-        requests = []
-        def respond(request):
-            requests.append(request)
-            return httpx.Response(200, json={"dataPoints": [reading()], "nextPageToken": "next" if len(requests) == 1 else ""})
-        transport = httpx.AsyncClient(transport=httpx.MockTransport(respond))
-        with patch("google_health_client.httpx.AsyncClient", return_value=transport):
-            raw = asyncio.run(GoogleHealthClient("token").get_sleep_heart_rate_points(
-                datetime.fromisoformat("2026-09-29T23:00:00+02:00"), datetime.fromisoformat("2026-09-30T07:00:00+02:00")))
-        self.assertEqual(len(raw), 2)
-        self.assertEqual(requests[0].url.path, "/v4/users/me/dataTypes/heart-rate/dataPoints:reconcile")
-        self.assertEqual(requests[0].url.params["dataSourceFamily"], WEARABLES)
-        self.assertEqual(requests[0].url.params["filter"], 'heart_rate.sample_time.physical_time >= "2026-09-29T21:00:00Z" AND heart_rate.sample_time.physical_time < "2026-09-30T05:00:00Z"')
-        self.assertEqual(requests[1].url.params["pageToken"], "next")
+    def test_stored_query_uses_physical_boundaries(self):
+        client = HealthReader()
+        client._points = AsyncMock(return_value=[reading()])
+        raw = asyncio.run(client.get_sleep_heart_rate_points(
+            datetime.fromisoformat("2026-09-29T23:00:00+02:00"), datetime.fromisoformat("2026-09-30T07:00:00+02:00")))
+        self.assertEqual(raw, [reading()])
+        self.assertEqual(client._points.call_args.args, ("heart-rate", 'heart_rate.sample_time.physical_time >= "2026-09-29T21:00:00Z" AND heart_rate.sample_time.physical_time < "2026-09-30T05:00:00Z"'))
 
     def test_demo_is_varied_repeatable_and_matches_stage_session_with_gap(self):
         raw = mock_stage_points(DAY, 1)[0]
@@ -134,7 +127,7 @@ class SleepHeartRateTests(unittest.TestCase):
         source = type("Client", (), {"get_sleep_stage_points": AsyncMock(return_value=[point()]),
                                     "get_sleep_heart_rate_points": AsyncMock(return_value=[reading()])})()
         client = TestClient(app)
-        with patch("main._get_token", new=AsyncMock(return_value="live")), patch("main.GoogleHealthClient", return_value=source):
+        with patch("main._get_token", new=AsyncMock(return_value="live")), serve_reader(source):
             data = client.get("/api/sleep/heart-rate?night_date=2026-09-30&sleep_id=sleep-one", headers={"X-User-Date": DAY.isoformat()}).json()
             self.assertFalse(data["is_mock"])
             self.assertEqual(data["samples"][0]["bpm"], 57)

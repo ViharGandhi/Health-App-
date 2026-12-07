@@ -7,7 +7,6 @@ import json
 import math
 from pathlib import Path
 import sys
-import tempfile
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
@@ -28,7 +27,6 @@ from strain import calculate_strain
 from strain_service import strain_response
 from sleep_stress import score_night, prepare_night, adapt_google_hrv
 from sleep_stress_pipeline import compute_connected_sleep_stress
-from sleep_stress_store import SleepStressStore
 from mock_sleep_stress import _raw_night
 from sleepscore import SleepCalculator
 from validity import finite_median, valid_metric
@@ -122,9 +120,7 @@ async def extra_profiles():
         invalid_night = prepare_night(partition, [], [])
         raw_sleep, raw_hrv, raw_hr = _raw_night(DAY)
         source = SimpleNamespace(get_sleep_stress_points=AsyncMock(return_value=([raw_sleep], raw_hrv, raw_hr)))
-        with tempfile.TemporaryDirectory() as directory:
-            withheld = (await compute_connected_sleep_stress(source, DAY, DAY, None,
-                SleepStressStore(Path(directory) / 'stress.db')))[0]
+        withheld = (await compute_connected_sleep_stress(source, DAY, DAY, None))[0]
         raw_hrv[0]['heartRateVariability']['rootMeanSquareOfSuccessiveDifferencesMilliseconds'] = True
         try:
             adapt_google_hrv(raw_hrv, 'start')

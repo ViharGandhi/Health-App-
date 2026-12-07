@@ -3,7 +3,7 @@
 Rules (scoring-input-inventory.md, "Behaviour rules"):
 - A past day is finalized once and then never recomputed. Finalized rows are looked up by (user, day) only, so a
   later change of age, sex, time zone or max HR never misses or replaces them; `params` records what they used.
-- A day is finalized, as previous_day_sync did, only after it has ended, with a real score (strain not None,
+- A day is finalized, as the old previous-day sync did, only after it has ended, with a real score (strain not None,
   coverage > 0: no fabricated zero), and only once its inputs are in storage, checked before they are read: the
   heart-rate and exercise sync cursors are past the day's end, a heart-rate sample after the day's end is stored
   (the band has uploaded past it), a sleep resting-HR step (it runs after every job of a pull) succeeded after the
@@ -35,8 +35,8 @@ _locks: dict = {}
 
 
 def forget_recent(user_id: int) -> None:
-    """Drops the user's recomputed (not finalized) days."""
-    for key in [k for k in _recent if k[0] == user_id]:
+    """Drops the user's recomputed (not finalized) days. Safe from the sync worker's thread: it iterates a copy."""
+    for key in [k for k in list(_recent) if k[0] == user_id]:
         _recent.pop(key, None)
 
 

@@ -217,7 +217,7 @@ ENV_FILE = Path(__file__).resolve().parent.parent / '.env'
 
 def ensure_credential_key(env_file: Path = ENV_FILE) -> None:
     """HEALTH_CREDENTIAL_KEY for token encryption, generated once and appended to backend/.env when missing
-    (as migrate_health_database.py does), so setup stays "paste the Google client id and secret and go"."""
+    (as the old SQLite store did), so setup stays "paste the Google client id and secret and go"."""
     if os.getenv('HEALTH_CREDENTIAL_KEY'):
         return
     from cryptography.fernet import Fernet
@@ -228,7 +228,7 @@ def ensure_credential_key(env_file: Path = ENV_FILE) -> None:
 
 
 def _cipher():
-    """The Fernet cipher and key id health_database.py uses for provider credentials."""
+    """The Fernet cipher (HEALTH_CREDENTIAL_KEY) and its key id."""
     key = os.getenv('HEALTH_CREDENTIAL_KEY')
     if not key:
         raise GoogleError('token_key_missing')

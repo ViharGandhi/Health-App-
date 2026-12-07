@@ -77,7 +77,9 @@ def test_same_type_prior_only_comparisons(replay):
 
 
 def test_explicit_demo_home_and_activity_do_not_read_account_token():
-    with patch('main.get_session', return_value={'health_user_id': 'real-account'}), patch('main._get_token', AsyncMock(side_effect=AssertionError('Account accessed'))), TestClient(app) as client:
+    with patch('main.get_session', return_value={'health_user_id': 'real-account'}), patch('main._stored_profile', return_value=None), \
+            patch('main.PostgresHealthClient', side_effect=AssertionError('Health data read')), \
+            patch('main._get_token', AsyncMock(side_effect=AssertionError('Account accessed'))), TestClient(app) as client:
         headers = {'X-User-Date': '2026-10-09', 'X-User-Age': '22'}
         response = client.get('/api/home/metrics?demo=true', headers=headers)
         assert response.status_code == 200, response.text
@@ -95,24 +97,17 @@ def test_explicit_demo_home_and_activity_do_not_read_account_token():
         assert overview.json()['is_mock'] is True
 
 
-def test_connected_home_does_not_reenter_its_own_page_cache(replay):
+def test_connected_home_composes_its_sleep_and_health_sections(replay):
     import main
     day, inputs, values = replay
-    store = SimpleNamespace(dynamic_status=lambda account: {})
-    provider = SimpleNamespace(store=store, account_key='test', strain_timezone=timezone.utc, strain_sex='m', strain_sex_defaulted=False)
+    provider = SimpleNamespace(strain_timezone=timezone.utc, strain_sex='m', strain_sex_defaulted=False)
     sleep = {'days': [{'date': str(day)}], 'prior_30_averages': {'performance': None, 'consistency': None, 'asleep_minutes': None}}
-    nested_paths = []
-    async def cached(client, key, path, response, compute, **kwargs):
-        nested_paths.append(path)
-        return await compute()
-    with patch('main.get_session', return_value={'health_user_id': 'test'}), \
+    with patch('main.get_session', return_value={'health_user_id': 'test'}), patch('main._stored_profile', return_value=None), \
          patch('main._get_token', AsyncMock(return_value='test')), \
-         patch('main._google_client', return_value=provider), \
          patch('main._activity_inputs', AsyncMock(return_value=(day, provider, 22, False, values, inputs[1], {}, None))), \
-         patch('main.cached_page_result', side_effect=cached), \
-         patch.object(main.sleep_analytics_endpoint, '__wrapped__', AsyncMock(return_value=sleep)), \
-         patch.object(main.health_endpoint, '__wrapped__', AsyncMock(return_value={'metrics': {}})), TestClient(app) as client:
+         patch('main.sleep_analytics_endpoint', AsyncMock(return_value=sleep)) as sleep_section, \
+         patch('main.health_endpoint', AsyncMock(return_value={'metrics': {}})) as health_section, TestClient(app) as client:
         result = client.get('/api/home/metrics', headers={'X-User-Date': str(day), 'X-User-Age': '22'})
     assert result.status_code == 200, result.text
-    assert nested_paths == ['/api/home/metrics']
+    assert sleep_section.await_args.kwargs['timeframe'] == 'W' and health_section.await_args.kwargs['timeframe'] == 'M'
     assert result.json()['is_mock'] is False

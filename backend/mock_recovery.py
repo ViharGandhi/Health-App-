@@ -10,7 +10,7 @@ import random
 import re
 from datetime import date, datetime, timedelta
 
-from google_health_client import GoogleHealthClient, _local_datetime
+from health_reader import HealthReader, _local_datetime
 
 
 SCENARIOS = ("normal", "above_normal", "below_normal", "building_reference",
@@ -85,10 +85,9 @@ def mock_recovery_points(day: date, scenario: str = "normal") -> dict[str, list[
     return points
 
 
-class MockRecoveryClient(GoogleHealthClient):
-    """Exercise real API normalization and batching, replacing only network I/O."""
+class MockRecoveryClient(HealthReader):
+    """Exercise the real point parsers, replacing only data access."""
     def __init__(self, day: date, scenario: str = "normal"):
-        super().__init__("demo-not-a-token")
         from uuid import uuid4
         self.account_key = f"fixture-{uuid4()}"  # Independent fixture accounts must not share daily Strain caches.
         self.points = mock_recovery_points(day, scenario)

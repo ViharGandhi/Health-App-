@@ -3,7 +3,15 @@
 Uses the server and credentials of DATABASE_URL. Tests that need Postgres are
 skipped (never failed) when DATABASE_URL is missing or the server is unreachable.
 psycopg is imported lazily so the rest of the suite never depends on it.
+
+Health reads, inputs, profile and results reach Postgres through
+pg_source.connection(). Outside the `pg` fixture that fails loudly; with it, the
+app uses the test's rolled-back connection. The sync worker, sync API and the
+sign-in's grant copy use pg.db.pool() directly and stay off because the root
+conftest sets SYNC_WORKER=0 (tests that need them patch the pool).
 """
+from contextlib import nullcontext
+
 import pytest
 
 TEST_DATABASE = 'ojas_test'
@@ -42,10 +50,21 @@ def pg_url():
     return url
 
 
+@pytest.fixture(autouse=True)
+def no_real_database(monkeypatch):
+    import pg_source
+
+    def refuse():
+        raise AssertionError('The app reached Postgres outside the pg fixture')
+    monkeypatch.setattr(pg_source, 'connection_provider', refuse)
+
+
 @pytest.fixture
-def pg(pg_url):
-    """A connection inside a transaction that is always rolled back."""
+def pg(pg_url, monkeypatch):
+    """A connection inside a transaction that is always rolled back; the app's pg_source.connection() uses it."""
     import psycopg
+    import pg_source
     with psycopg.connect(pg_url, connect_timeout=3) as conn:
         with conn.transaction(force_rollback=True):
+            monkeypatch.setattr(pg_source, 'connection_provider', lambda: nullcontext(conn))
             yield conn

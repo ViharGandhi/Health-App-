@@ -14,6 +14,8 @@ EXPECTED_TABLES = {
     'activity_level_intervals', 'strain_days', 'awake_heart_rate', 'effort_ratings', 'morning_checkins', 'baselines',
     # 0002_sync
     'raw_payloads', 'steps_days', 'daily_values', 'health_records',
+    # 0003_results
+    'sleep_stage_sessions', 'sleep_stage_results', 'sleep_stress_results', 'sleep_stress_windows',
 }
 
 
@@ -125,6 +127,14 @@ def insert_everything(pg, user):
         "INSERT INTO steps_days (user_id, bucket, offsets, values) VALUES (%(u)s, '2026-12-01', '{60}', '{10}')",
         "INSERT INTO daily_values (user_id, day, key, value) VALUES (%(u)s, '2026-12-01', 'floors', 3)",
         "INSERT INTO health_records (user_id, id, kind, ts, day, data) VALUES (%(u)s, 'r1', 'ecg', now(), '2026-12-01', '{}')",
+        # 0003_results
+        "INSERT INTO sleep_stage_sessions (user_id, sleep_id, night_date, start_at, end_at, state) "
+        "VALUES (%(u)s, 's1', '2026-12-01', now(), now() + interval '8 hours', 'ok')",
+        "INSERT INTO sleep_stage_results (user_id, sleep_id, night_date, payload) VALUES (%(u)s, 's1', '2026-12-01', '{}')",
+        "INSERT INTO sleep_stress_results (user_id, sleep_id, night_date, computed_at, algo_version, payload) "
+        "VALUES (%(u)s, 's1', '2026-12-01', now(), 'v', '{}')",
+        "INSERT INTO sleep_stress_windows (user_id, sleep_id, start_at, end_at, stage, ln_hrv, hr, minutes) "
+        "VALUES (%(u)s, 's1', now(), now() + interval '5 minutes', 'light', 3.5, 60, 5)",
     ]
     for statement in statements:
         pg.execute(statement, {'u': user})

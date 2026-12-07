@@ -179,9 +179,13 @@ def test_sync_and_wait_returns_after_the_forced_run_with_its_error(made):
     def fast(seconds):
         time.sleep(0.005)
         clock.t += 1  # each finished run gets its own last_run_at; the wait never times out here
-    assert sync_and_wait(1, worker=w, sleep=fast) == {'ok': True, 'error': None}
+    assert sync_and_wait(1, worker=w, sleep=fast) == {'ok': True, 'error': None, 'changed': False}
+    source.changed = True
+    assert sync_and_wait(1, worker=w, sleep=fast) == {'ok': True, 'error': None, 'changed': True}
+    assert w.state_of(1)['last_changed_at'] == w.state_of(1)['last_success_at']
     source.error = GoogleError('http_503', 503, 'sleep')
-    assert sync_and_wait(1, worker=w, sleep=fast) == {'ok': False, 'error': '[google] sleep: http_503 (HTTP 503)'}
+    assert sync_and_wait(1, worker=w, sleep=fast) == {'ok': False, 'error': '[google] sleep: http_503 (HTTP 503)',
+                                                      'changed': False}
 
 
 def test_with_user_lock_takes_and_releases_a_lock_another_session_cannot_take(pg, pg_url):
@@ -239,7 +243,7 @@ def test_sync_now_and_status_for_the_signed_in_user(made):
         while w.is_running(7) and time.time() < deadline:
             time.sleep(0.01)
         assert source.pulls == [7]  # the on-open sync
-        assert api_client().post('/api/sync').json() == {'ok': True, 'error': None}
+        assert api_client().post('/api/sync').json() == {'ok': True, 'error': None, 'changed': False}
         assert source.pulls == [7, 7]
     with patch('sync.worker._worker', w), patch('sync.api._user_id', return_value=None):
         assert api_client().post('/api/sync').status_code == 409
@@ -258,10 +262,9 @@ def test_sign_in_asks_for_offline_access_with_consent_and_pulses_scopes():
     assert query['scope'][0].split() == ['openid', 'email', 'profile', *SCOPES]
 
 
-def test_the_sign_in_callback_stores_the_grant_in_postgres_and_starts_a_forced_sync(pg, monkeypatch, tmp_path):
+def test_the_sign_in_callback_stores_the_grant_in_postgres_and_starts_a_forced_sync(pg, monkeypatch):
     from cryptography.fernet import Fernet
     from auth import router
-    from health_read_store import HealthReadStore
     monkeypatch.setenv('HEALTH_CREDENTIAL_KEY', Fernet.generate_key().decode())
     app = FastAPI()
     app.include_router(router)
@@ -289,7 +292,6 @@ def test_the_sign_in_callback_stores_the_grant_in_postgres_and_starts_a_forced_s
     forced = []
     original = httpx.AsyncClient
     with patch('auth.httpx.AsyncClient', side_effect=lambda: original(transport=httpx.MockTransport(respond))), \
-            patch('google_health_client.read_store', return_value=HealthReadStore(tmp_path / 'h.db')), \
             patch('sync.worker.enabled', return_value=True), patch('pg.db.pool', return_value=Pool()), \
             patch('sync.worker.request_sync', side_effect=lambda u, force=False, pull=True: forced.append((u, force))):
         result = client.get(f'/api/auth/callback?code=c&state={state}', follow_redirects=False)

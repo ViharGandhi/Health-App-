@@ -9,6 +9,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { api, ageOn } from '@/lib/api';
+import { lastSyncedAt } from '@/lib/syncStatus';
 import type { AuthStatus } from '@/lib/types';
 import styles from './page.module.css';
 
@@ -25,7 +26,7 @@ export default function ConnectPage() {
   const [loading, setLoading] = useState(true);
   const [disconnecting, setDisconnecting] = useState(false);
   const [syncing, setSyncing] = useState(false);
-  const [lastSynced, setLastSynced] = useState<string | null>(null);
+  const [lastSynced, setLastSynced] = useState<number | null>(null);
   const [error, setError] = useState('');
   const [birthDate, setBirthDate] = useState('');
   const [ageSaved, setAgeSaved] = useState('');
@@ -35,7 +36,7 @@ export default function ConnectPage() {
   const [maxHrError, setMaxHrError] = useState('');
 
   useEffect(() => {
-    if (status?.connected) api.getDataStatus().then(data => setLastSynced(data.last_synced_at)).catch(() => {});
+    if (status?.connected) api.getSyncStatus().then(data => setLastSynced(lastSyncedAt(data))).catch(() => {});
     // The account's saved birth date wins over this device's copy.
     if (status?.connected) api.getProfile().then(profile => {
       if (!profile.birth_date) return;
@@ -118,12 +119,16 @@ export default function ConnectPage() {
             {disconnecting ? 'Disconnecting...' : 'Disconnect Device'}
           </button>
           <p className={styles.setupText} style={{ marginTop: 16 }}>
-            {lastSynced ? `Last fetched: ${new Date(lastSynced).toLocaleString()}` : 'No readings stored yet.'}
-            {' '}Opening the app checks activities, steps and Strain, then waits 15 minutes before the next check.
+            {lastSynced != null ? `Last fetched: ${new Date(lastSynced).toLocaleString()}` : 'No readings stored yet.'}
+            {' '}Google Health syncs every 15 minutes, and when you open the app if the last sync is over 5 minutes old.
           </p>
           <button className="btn btn-primary btn-full" disabled={syncing || disconnecting} style={{ marginTop: 12 }} onClick={async () => {
             setSyncing(true); setError('');
-            try { await api.syncNow(); router.push('/'); }
+            try {
+              const result = await api.syncNow();
+              if (!result.ok) throw new Error('Sync failed. Your saved stats are still available.');
+              router.push('/');
+            }
             catch (reason) { setError(reason instanceof Error ? reason.message : 'Sync could not start.'); setSyncing(false); }
           }}>{syncing ? 'Starting sync…' : 'Sync now'}</button>
           {error && <p className={styles.error} role="alert">{error}</p>}

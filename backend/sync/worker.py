@@ -6,9 +6,10 @@ Ported from pulse src/server/worker.ts (https://github.com/adityaongit/pulse, Po
 Pulse runs one async loop; here the loop is a daemon thread and each user's run takes a pooled connection in
 autocommit mode (each chunk transaction commits on its own) that also holds the user's advisory lock.
 
-Ojas changes: `recompute` is only heart-rate compaction for now (pulse's scoring pipeline, push notifications
-and demo seed source are not ported; our Recovery/Strain still compute per request). The worker is off unless
-SYNC_WORKER is on (default), DATABASE_URL and the Google client id/secret are set.
+Ojas changes: `recompute` is heart-rate compaction, plus dropping today's recomputed Strain after a change, for now
+(pulse's scoring pipeline, push notifications and demo seed source are not ported; our Recovery/Strain still
+compute per request). A run whose pull changed data sets `last_changed_at`, so pages know to reload. The worker is
+off unless SYNC_WORKER is on (default), DATABASE_URL and the Google client id/secret are set.
 """
 from __future__ import annotations
 
@@ -49,6 +50,8 @@ class UserState:
     last_run_at: Optional[float] = None
     last_success_at: Optional[float] = None
     last_error: Optional[str] = None
+    # Ojas: the end of the last run whose pull changed stored data (pages refresh when it moves).
+    last_changed_at: Optional[float] = None
     # A run queued behind the current one; `again_pull`: that run pulls from the source too.
     again: bool = False
     again_pull: bool = False
@@ -111,13 +114,17 @@ class Worker:
         if live is not None:
             live.wait()  # a live pull holds the lock for a second; let it finish rather than skip the run
         try:
+            pulled = {'changed': False}
+
             def body(db):
-                changed = self.source.pull(db, user_id)['changed'] if pull else False
-                self.recompute(db, user_id, changed)
+                pulled['changed'] = self.source.pull(db, user_id)['changed'] if pull else False
+                self.recompute(db, user_id, pulled['changed'])
             got = self.lock(user_id, body)
             if got:
                 s.last_success_at = self.clock()
                 s.last_error = None
+                if pulled['changed']:
+                    s.last_changed_at = s.last_success_at
         except Exception as err:  # noqa: BLE001 - a failed run never stops the loop
             s.last_error = _safe(err)
             self.log.error(f'[worker] user {user_id} run failed: {s.last_error}')
@@ -218,7 +225,7 @@ class Worker:
     def state_of(self, user_id: int) -> dict:
         s = self.state(user_id)
         return {'running': s.running, 'last_run_at': s.last_run_at, 'last_success_at': s.last_success_at,
-                'last_error': s.last_error}
+                'last_error': s.last_error, 'last_changed_at': s.last_changed_at}
 
 
 def with_user_lock(conn, user_id: int, fn: Callable) -> bool:
@@ -298,10 +305,14 @@ class _AppSource:
 
 
 def _recompute(db, user_id: int, changed: bool) -> None:
-    """pulse: recomputeIfNeeded, compactHr, notifications. Here only compaction (see the module note)."""
+    """pulse: recomputeIfNeeded, compactHr, notifications. Here compaction, and after a change today's recomputed
+    Strain is dropped so the next read uses the new data (see the module note)."""
     from sync.samples import bucket_of, compact_hr
     with db.transaction():
         compact_hr(db, user_id, bucket_of(_time.time()) - RAW_HR_DAYS, user_time_zone(db, user_id))
+    if changed:
+        from strain_days import forget_recent
+        forget_recent(user_id)
 
 
 def _pooled_lock(user_id: int, fn: Callable) -> bool:
@@ -374,6 +385,7 @@ def sync_and_wait(user_id: int, timeout_ms: float = 60_000, worker: Optional[Wor
         return {'ok': False, 'error': 'The sync worker isn’t running'}
     runs = 2 if w.is_running(user_id) else 1
     seen = w.state_of(user_id)['last_run_at']
+    changed_before = w.state_of(user_id)['last_changed_at']
     w.request_sync(user_id, force=True)
     end = w.clock() + timeout_ms
     while runs > 0 and w.clock() < end:
@@ -383,6 +395,7 @@ def sync_and_wait(user_id: int, timeout_ms: float = 60_000, worker: Optional[Wor
             seen = now
             runs -= 1
     if runs > 0:
-        return {'ok': True, 'error': None}  # still going: the status updates when it lands
-    last_error = w.state_of(user_id)['last_error']
-    return {'ok': last_error is None, 'error': last_error}
+        return {'ok': True, 'error': None, 'changed': False}  # still going: the status updates when it lands
+    state = w.state_of(user_id)
+    return {'ok': state['last_error'] is None, 'error': state['last_error'],
+            'changed': state['last_changed_at'] != changed_before}
