@@ -253,6 +253,8 @@ export interface SleepAnalyticsDay {
   hours_percentage?: number | null;
   wake_events?: number | null;
   need_components?: { baseline: number; strain: number; debt: number; nap_credit: number } | null;
+  /** The sleep-debt ledger (minutes) as of this night; not part of the need. */
+  sleep_debt_minutes?: number | null;
   segments?: { stage: SleepStage; start: string; end: string }[];
 }
 export interface SleepAnalytics {

@@ -38,6 +38,9 @@ class SleepAnalyticsTests(unittest.TestCase):
         self.assertAlmostEqual(night['efficiency'], efficiency['days'][-1]['value'], places=1)
         self.assertGreater(night['need_components']['debt'], 0)
         self.assertAlmostEqual(sum(night['need_components'].values()), night['need_minutes'])
+        # The debt ledger is reported apart from the need.
+        self.assertGreaterEqual(night['sleep_debt_minutes'], 0)
+        self.assertTrue(all(n['sleep_debt_minutes'] is None for n in analytics['days'] if n['need_minutes'] is None))
 
     def test_unavailable_stages_are_not_zero_readings(self):
         point = mock_stage_points(DAY, 1)[0]
@@ -128,10 +131,12 @@ class SleepAnalyticsTests(unittest.TestCase):
             self.assertEqual(result['days'][-1]['performance'], 81)
             # pulse's need (pulse_store_stub: no stored nights, so its 8.0 h default), not the inputs above.
             self.assertEqual(result['days'][-1]['need_minutes'], 480)
+            self.assertEqual(result['days'][-1]['sleep_debt_minutes'], 0)
             self.assertIsNone(result['days'][-2].get('performance'))
             current.sleep_end = '11:59 PM'
             mismatch = client.get('/api/sleep/analytics', headers={'X-User-Date': day.isoformat()}).json()
             self.assertIsNone(mismatch['days'][-1]['performance'])
+            self.assertIsNone(mismatch['days'][-1]['sleep_debt_minutes'])
 
 
 if __name__ == '__main__':

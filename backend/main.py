@@ -910,7 +910,7 @@ async def sleep_analytics_endpoint(request: Request, response: Response, timefra
                 and current.sleep_end == datetime.fromisoformat(nights[-1]["wake_time"]).strftime("%I:%M %p")
                 and abs(current.stages.total_minutes - nights[-1]["asleep_minutes"]) < 1):
             nights[-1].update(performance=current.score, need_minutes=need.total_need_min,
-                             need_components=need_components(need),
+                             need_components=need_components(need), sleep_debt_minutes=need.sleep_debt_min,
                              components_available=current.components_available,
                              defaulted_components=current.defaulted_components,
                              component_coverage=current.component_coverage, partial=current.partial)
