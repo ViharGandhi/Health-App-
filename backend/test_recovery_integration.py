@@ -10,6 +10,11 @@ from main import app, _compute_connected_recovery, _compute_real_strain, _recove
 from mock_data import get_mock_dashboard
 from mock_recovery import MockRecoveryClient, SCENARIOS
 from sleep_need_inputs import SleepNeedInputs
+from reader_testing import serve_reader
+import pytest
+
+# The fake clients here are not Postgres; pulse's stored features use their defaults.
+pytestmark = pytest.mark.usefixtures('pulse_store_stub')
 
 
 DAY = date(2026, 9, 30)
@@ -19,7 +24,7 @@ class RecoveryIntegrationTests(unittest.TestCase):
     def request(self, scenario="normal"):
         client = MockRecoveryClient(DAY, scenario)
         with patch("main._get_token", new=AsyncMock(return_value="token")), \
-             patch("main.GoogleHealthClient", return_value=client):
+             serve_reader(client):
             response = TestClient(app).get("/api/recovery", headers={"X-User-Date": DAY.isoformat(), "X-User-Age": "30"})
         self.assertEqual(response.status_code, 200)
         return response.json(), client
@@ -161,7 +166,7 @@ class RecoveryIntegrationTests(unittest.TestCase):
             client.points["daily-oxygen-saturation"] = []
             expected = asyncio.run(_compute_connected_recovery(client, tomorrow, 22)).model_dump()
             headers = {"X-User-Date": tomorrow.isoformat(), "X-User-Age": "22"}
-            with patch("main._get_token", new=AsyncMock(return_value="token")), patch("main.GoogleHealthClient", return_value=client):
+            with patch("main._get_token", new=AsyncMock(return_value="token")), serve_reader(client):
                 for path, key in (("/api/recovery?demo=legacy", None),
                                   ("/api/recovery/analytics?demo=legacy", "current"),
                                   ("/api/dashboard", "recovery")):

@@ -9,7 +9,6 @@ import pytest
 from mock_sleep_stress import _raw_night
 from sleep_stress import score_night
 from sleep_stress_pipeline import compute_connected_sleep_stress
-from sleep_stress_store import SleepStressStore
 from test_sleep_stress import DAY, make_night, baseline_history
 
 
@@ -33,8 +32,7 @@ def test_each_null_stress_has_a_reason(failure):
 def test_missing_anchor_is_named_even_without_baseline(tmp_path):
     sleep, hrv, hr = _raw_night(DAY)
     source = SimpleNamespace(get_sleep_stress_points=AsyncMock(return_value=([sleep], hrv, hr)))
-    results = asyncio.run(compute_connected_sleep_stress(source, DAY, DAY, None,
-                           SleepStressStore(tmp_path / 'stress.sqlite3')))
+    results = asyncio.run(compute_connected_sleep_stress(source, DAY, DAY, None))
     assert results[0]['stress_pct'] is None
     assert results[0]['withheld_reason'] == 'hrv_anchor_unconfigured'
     assert results[0]['anchor_verification'] == 'unconfigured'
@@ -43,8 +41,7 @@ def test_missing_anchor_is_named_even_without_baseline(tmp_path):
 def test_configured_anchor_is_operator_assertion(tmp_path):
     sleep, hrv, hr = _raw_night(DAY)
     source = SimpleNamespace(get_sleep_stress_points=AsyncMock(return_value=([sleep], hrv, hr)))
-    result = asyncio.run(compute_connected_sleep_stress(source, DAY, DAY, 'start',
-                          SleepStressStore(tmp_path / 'stress.sqlite3')))[0]
+    result = asyncio.run(compute_connected_sleep_stress(source, DAY, DAY, 'start'))[0]
     assert result['anchor_verification'] == 'operator_configured'
     assert result['withheld_reason'] == 'insufficient_baseline'
 
@@ -75,8 +72,7 @@ def raw_series(shift=0, offset=0):
 
 def pipeline_result(tmp_path, name, shift=0, offset=0):
     source = SimpleNamespace(get_sleep_stress_points=AsyncMock(return_value=raw_series(shift, offset)))
-    return asyncio.run(compute_connected_sleep_stress(source, DAY, DAY, 'start',
-                       SleepStressStore(tmp_path / (name + '.sqlite3'))))[0]
+    return asyncio.run(compute_connected_sleep_stress(source, DAY, DAY, 'start'))[0]
 
 
 def test_configured_anchor_outside_sleep_bounds_withholds(tmp_path):

@@ -6,11 +6,17 @@ import unittest
 from unittest.mock import patch, AsyncMock
 from types import SimpleNamespace
 
+from reader_testing import serve_reader
+
 from fastapi.testclient import TestClient
 from main import app
 from mock_sleep_stage_ranges import mock_stage_points
 from sleep_analytics import sleep_observations, build_sleep_analytics
 from sleep_need_inputs import SleepNeedInputs
+import pytest
+
+# The fake clients here are not Postgres; pulse's stored features use their defaults.
+pytestmark = pytest.mark.usefixtures('pulse_store_stub')
 
 
 DAY = date(2026, 10, 4)
@@ -32,6 +38,9 @@ class SleepAnalyticsTests(unittest.TestCase):
         self.assertAlmostEqual(night['efficiency'], efficiency['days'][-1]['value'], places=1)
         self.assertGreater(night['need_components']['debt'], 0)
         self.assertAlmostEqual(sum(night['need_components'].values()), night['need_minutes'])
+        # The debt ledger is reported apart from the need.
+        self.assertGreaterEqual(night['sleep_debt_minutes'], 0)
+        self.assertTrue(all(n['sleep_debt_minutes'] is None for n in analytics['days'] if n['need_minutes'] is None))
 
     def test_unavailable_stages_are_not_zero_readings(self):
         point = mock_stage_points(DAY, 1)[0]
@@ -114,17 +123,20 @@ class SleepAnalyticsTests(unittest.TestCase):
         inputs = SleepNeedInputs({day - timedelta(days=1): 350},
                                  {day - timedelta(days=1): 0, day - timedelta(days=2): 0}, {})
         with patch('main._get_token', AsyncMock(return_value='connected')), \
-             patch('main.GoogleHealthClient.get_sleep_stage_points', AsyncMock(return_value=points)), \
+             serve_reader(SimpleNamespace(get_sleep_stage_points=AsyncMock(return_value=points))), \
              patch('main._load_sleep_need_inputs', AsyncMock(return_value=inputs)), \
              patch('main._compute_real_sleep', AsyncMock(return_value=current)):
             client = TestClient(app)
             result = client.get('/api/sleep/analytics', headers={'X-User-Date': day.isoformat()}).json()
             self.assertEqual(result['days'][-1]['performance'], 81)
-            self.assertEqual(result['days'][-1]['need_minutes'], 484)
+            # pulse's need (pulse_store_stub: no stored nights, so its 8.0 h default), not the inputs above.
+            self.assertEqual(result['days'][-1]['need_minutes'], 480)
+            self.assertEqual(result['days'][-1]['sleep_debt_minutes'], 0)
             self.assertIsNone(result['days'][-2].get('performance'))
             current.sleep_end = '11:59 PM'
             mismatch = client.get('/api/sleep/analytics', headers={'X-User-Date': day.isoformat()}).json()
             self.assertIsNone(mismatch['days'][-1]['performance'])
+            self.assertIsNone(mismatch['days'][-1]['sleep_debt_minutes'])
 
 
 if __name__ == '__main__':

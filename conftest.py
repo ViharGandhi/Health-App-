@@ -1,6 +1,12 @@
 """No outbound HTTP in tests; loopback sockets only support Windows asyncio IPC."""
+import os
+
 import httpx
 import pytest
+
+# The Postgres sync (its worker and the sign-in's grant copy) must never touch the real database from
+# tests. Set before backend/main.py loads backend/.env (load_dotenv does not override it).
+os.environ['SYNC_WORKER'] = '0'
 
 
 @pytest.fixture(autouse=True)

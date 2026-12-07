@@ -7,7 +7,6 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from auth import router, COOKIE_NAME, _unsign
-from health_read_store import HealthReadStore
 
 
 def browser():
@@ -37,8 +36,7 @@ def test_callback_cannot_connect_without_stable_health_identity(identity):
     assert COOKIE_NAME not in result.cookies
 
 
-def test_login_registers_account_before_returning_connected_cookie(tmp_path):
-    store = HealthReadStore(tmp_path / 'health.db')
+def test_login_stores_the_sync_grant_before_returning_connected_cookie():
     client = browser()
     state = login(client)
     def respond(request):
@@ -51,9 +49,9 @@ def test_login_registers_account_before_returning_connected_cookie(tmp_path):
         return httpx.Response(200, json=payload)
     original = httpx.AsyncClient
     with patch('auth.httpx.AsyncClient', side_effect=lambda: original(transport=httpx.MockTransport(respond))), \
-         patch('google_health_client.read_store', return_value=store):
+         patch('auth._store_sync_grant') as store_grant:
         result = client.get(f'/api/auth/callback?code=sample&state={state}', follow_redirects=False)
     assert result.headers['location'].endswith('/?connected=true')
     assert _unsign(result.cookies[COOKIE_NAME])['health_user_id'] == '123'
-    with store.connection() as conn:
-        assert conn.execute('SELECT COUNT(*) FROM health_account_aliases').fetchone()[0] == 1
+    health_user_id, tokens, email, name = store_grant.call_args.args
+    assert (health_user_id, tokens['refresh_token'], email) == ('123', 'refresh', 'profile@example.test')

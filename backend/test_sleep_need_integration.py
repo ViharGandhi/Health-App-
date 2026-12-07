@@ -5,11 +5,13 @@ from copy import deepcopy
 from dataclasses import asdict
 from datetime import date, timedelta
 from types import SimpleNamespace
+
+from reader_testing import serve_reader
 import unittest
 from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
-from google_health_client import GoogleHealthClient
+from health_reader import HealthReader
 from main import app, _load_sleep_need_inputs, _compute_real_sleep
 from sleep_need_inputs import SleepNeedInputs
 from sleep_need import calculate_sleep_need
@@ -51,7 +53,7 @@ class SleepNeedIntegrationTests(unittest.TestCase):
         points[0]['sleep']['summary'].pop('minutesAsleep')
         points[1]['sleep']['metadata']['processed'] = False
         points[2]['sleep']['summary']['minutesAsleep'] = '0'
-        client = GoogleHealthClient('token')
+        client = HealthReader()
         client._points = AsyncMock(return_value=points)
         result = asyncio.run(client.get_sleep_need_history(DAY - timedelta(days=3), DAY))
         self.assertEqual(len(result), 4)
@@ -62,7 +64,7 @@ class SleepNeedIntegrationTests(unittest.TestCase):
 
     def test_google_future_or_impossible_summary_is_not_zero_sleep(self):
         points = [sleep_point(minutes='481'), sleep_point(date(2099, 1, 1))]
-        client = GoogleHealthClient('token')
+        client = HealthReader()
         client._points = AsyncMock(return_value=points)
         result = asyncio.run(client.get_sleep_need_history(DAY, date(2099, 1, 1)))
         self.assertTrue(all(value is None for value in result.values()))
@@ -76,13 +78,13 @@ class SleepNeedIntegrationTests(unittest.TestCase):
         missing = deepcopy(nap)
         missing['name'] = 'missing'
         missing['sleep']['summary'].pop('minutesAsleep')
-        client = GoogleHealthClient('token')
+        client = HealthReader()
         client._points = AsyncMock(return_value=[sleep_point(), nap, deepcopy(nap), pending, missing])
         result = asyncio.run(client.get_nap_minutes_history(DAY, DAY + timedelta(days=1)))
         self.assertEqual(result, {DAY + timedelta(days=1): 25.5})
 
     def test_loader_does_not_turn_missing_strain_into_zero(self):
-        client = GoogleHealthClient('token')
+        client = HealthReader()
         client.get_sleep_need_history = AsyncMock(return_value={DAY: 350})
         client.get_nap_minutes_history = AsyncMock(return_value={DAY: 20})
         from datetime import datetime, timezone
@@ -98,7 +100,7 @@ class SleepNeedIntegrationTests(unittest.TestCase):
     def test_connected_endpoint_recomputes_when_inputs_change(self):
         sleep, strain, naps = {DAY: 350}, {DAY: 0, DAY - timedelta(days=1): 0}, {}
         inputs = SleepNeedInputs(sleep, strain, naps)
-        with patch('main._get_token', AsyncMock(return_value='token')), \
+        with patch('main._get_token', AsyncMock(return_value='token')), serve_reader(HealthReader()), \
              patch('main._load_sleep_need_inputs', AsyncMock(return_value=inputs)):
             client = TestClient(app)
             first = client.get('/api/sleep/need', headers={'X-User-Date': DAY.isoformat()}).json()
@@ -114,7 +116,7 @@ class SleepNeedIntegrationTests(unittest.TestCase):
             self.assertIsNotNone(third['last_night'])
 
     def test_missing_today_strain_and_expired_session(self):
-        with patch('main._get_token', AsyncMock(return_value='token')), \
+        with patch('main._get_token', AsyncMock(return_value='token')), serve_reader(HealthReader()), \
              patch('main._load_sleep_need_inputs', AsyncMock(return_value=SleepNeedInputs({}, {}, {}))):
             response = TestClient(app).get('/api/sleep/need').json()
             self.assertEqual(response['status'], 'missing_strain')
@@ -135,7 +137,7 @@ class SleepNeedIntegrationTests(unittest.TestCase):
         self.assertEqual(detail['tonight_sleep_need']['total_need_min'], need['total_need_min'])
 
     def test_real_sleep_without_a_record_does_not_invent_eight_hour_need(self):
-        client = GoogleHealthClient('token')
+        client = HealthReader()
         client.get_sleep_session = AsyncMock(return_value=None)
         result = asyncio.run(_compute_real_sleep(client, DAY, None))
         self.assertIsNone(result.sleep_need_hours)
@@ -146,7 +148,7 @@ class SleepNeedIntegrationTests(unittest.TestCase):
         self.assertEqual(result.sleep_need_hours * 60, 476)
 
     def test_real_completed_sleep_uses_new_need_and_retains_observed_metrics(self):
-        client = GoogleHealthClient('token')
+        client = HealthReader()
         client._points = AsyncMock(return_value=[sleep_point()])
         raw = asyncio.run(client.get_sleep_session(DAY))
         client.get_sleep_session = AsyncMock(return_value=raw)

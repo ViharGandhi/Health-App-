@@ -65,5 +65,24 @@ calculation. Live Google/device verification remains pending access.
 From the repository root with `backend` on `PYTHONPATH`:
 
 ```text
-python -m unittest backend.test_sleep_need backend.test_sleep_need_integration backend.test_sleep_analytics backend.test_google_health_client
+python -m unittest backend.test_sleep_need backend.test_sleep_need_integration backend.test_sleep_analytics backend.test_health_reader
 ```
+
+## Sleep screen: pulse's need and debt (Phase 4)
+
+Since the pulse migration (docs/plans/2026-12-06-pulse-migration.md, Phase 4) the Sleep screen
+(`/api/sleep`, dashboard sleep, `/api/sleep/analytics`, the Home Sleep ring's sleep performance and
+the awake-HR recalculation) uses pulse's need and debt, ported in `pulse_scoring.py` and read from
+`sleep_sessions` by `pulse_days.sleep_debt`:
+
+- Need: P75 of the main-sleep asleep hours of the last 28 wake days with a main sleep before the
+  night (staged light + deep + REM when stages succeeded, else the session's asleep minutes), floor
+  8.0 h (9.0 h under 18), cap 9.5 h, 8.0 h with fewer than 7 nights. `tonight_sleep_need` includes
+  the day's own night.
+- Debt: pulse's ledger over the last 14 credited nights (main asleep + the previous day's naps),
+  carry 0.55, 10-minute on-target band. Shown as `sleep_debt_min`.
+- The returned `SleepNeedResult` has the need as `baseline_min` = `total_need_min`; the strain, debt
+  and nap components are 0 (pulse adds none of them to the need).
+
+Recovery is unchanged: it keeps the model above (`_recovery_sleep_need`), guarded by
+`test_recovery_strain_regression.py`. `/api/sleep/need` also still serves the model above.

@@ -3,17 +3,18 @@ import unittest
 from datetime import date, datetime
 from unittest.mock import AsyncMock, patch
 
-import httpx
+import psycopg
 from fastapi.testclient import TestClient
 
 from health_trends import build_heart_rate_response
-from google_health_client import GoogleHealthClient
+from health_reader import HealthReader
 from main import app
+from reader_testing import serve_reader
 
 
 class HealthHeartRateTests(unittest.TestCase):
     def test_google_reading_keeps_physical_instant_and_device_offset_for_monitor(self):
-        client = GoogleHealthClient("token")
+        client = HealthReader()
         client._points = AsyncMock(return_value=[{"heartRate": {
             "sampleTime": {"physicalTime": "2026-10-06T18:29:59Z", "utcOffset": "19800s"},
             "beatsPerMinute": "116",
@@ -55,7 +56,7 @@ class HealthHeartRateTests(unittest.TestCase):
                 [],
             ]),
         })()
-        with patch("main._get_token", AsyncMock(return_value="token")), patch("main.GoogleHealthClient", return_value=client) as factory:
+        with patch("main._get_token", AsyncMock(return_value="token")), serve_reader(client):
             api = TestClient(app)
             first = api.get("/api/health/heart-rate", headers={"X-User-Date": "2026-10-06"})
             second = api.get("/api/health/heart-rate", headers={"X-User-Date": "2026-10-06"})
@@ -68,7 +69,6 @@ class HealthHeartRateTests(unittest.TestCase):
         self.assertIsNone(next_day.json()["latest_heart_rate"])
         self.assertEqual(client.get_intraday_heart_rate.await_args_list[-1].args, (date(2026, 10, 7),))
         self.assertEqual(client.get_intraday_heart_rate.await_args_list[-1].kwargs, {"preserve_offset": True})
-        factory.assert_called_with("token", cache=True)
 
     def test_disconnected_samples_are_explicitly_labeled_and_dated(self):
         with patch("main._get_token", AsyncMock(return_value=None)):
@@ -79,14 +79,13 @@ class HealthHeartRateTests(unittest.TestCase):
         self.assertIsNotNone(data["latest_heart_rate"])
         self.assertEqual(data["latest_heart_rate"]["sample_time"][:10], data["date"])
 
-    def test_upstream_failure_is_reported_without_substituting_demo(self):
-        request = httpx.Request("GET", "https://health.googleapis.com/data")
-        error = httpx.HTTPStatusError("upstream error", request=request, response=httpx.Response(429, request=request))
+    def test_storage_failure_is_reported_without_substituting_demo(self):
+        error = psycopg.OperationalError("connection lost")
         client = type("Client", (), {"get_intraday_heart_rate": AsyncMock(side_effect=error)})()
-        with patch("main._get_token", AsyncMock(return_value="token")), patch("main.GoogleHealthClient", return_value=client):
+        with patch("main._get_token", AsyncMock(return_value="token")), serve_reader(client):
             response = TestClient(app).get("/api/health/heart-rate")
-        self.assertEqual(response.status_code, 429)
-        self.assertTrue(response.json()["detail"])
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()["detail"], "The health database is unavailable. Please retry.")
 
 
 if __name__ == "__main__":

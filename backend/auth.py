@@ -20,6 +20,8 @@ from __future__ import annotations
 import os
 import json
 import time
+import asyncio
+import logging
 import hashlib
 import base64
 import secrets
@@ -50,15 +52,10 @@ TOKEN_URL = "https://oauth2.googleapis.com/token"
 USERINFO_URL = "https://www.googleapis.com/oauth2/v3/userinfo"
 IDENTITY_URL = "https://health.googleapis.com/v4/users/me/identity"
 
-# Google Health API scopes required
-SCOPES = [
-    "openid",
-    "email",
-    "profile",
-    "https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.readonly",
-    "https://www.googleapis.com/auth/googlehealth.sleep.readonly",
-    "https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly",
-]
+# Google Health API scopes: sign-in plus pulse's health scopes (backend/sync/oauth.py), so one
+# consent covers every type the Postgres sync reads.
+from sync.oauth import LOGIN_SCOPES as _LOGIN_SCOPES, SCOPES as _HEALTH_SCOPES
+SCOPES = [*_LOGIN_SCOPES, *_HEALTH_SCOPES]
 
 COOKIE_NAME = "soma_session"
 OAUTH_COOKIE_NAME = "soma_oauth"
@@ -248,11 +245,6 @@ async def callback(request: Request, code: str = "", error: str = "", state: str
     health_user_id = identity.get('healthUserId') if isinstance(identity, dict) else None
     if not isinstance(health_user_id, str) or not health_user_id.strip():
         return RedirectResponse(f"{FRONTEND_URL}/connect?error=health_access_failed")
-    # Establish the permanent database mapping before declaring login complete.
-    # Email is profile information; access tokens are temporary credentials.
-    from google_health_client import GoogleHealthClient
-    health_client = GoogleHealthClient(tokens['access_token'], cache=True, account_id=health_user_id)
-
     # Fetch user profile
     async with httpx.AsyncClient() as client:
         user_resp = await client.get(
@@ -269,16 +261,49 @@ async def callback(request: Request, code: str = "", error: str = "", state: str
         "user_email":    user_info.get("email", ""),
         "user_name":     user_info.get("name", ""),
     }
-    if health_client.database is not None:
-        account = health_client.database.ensure_account(health_user_id, email=session_data['user_email'], name=session_data['user_name'])
-        health_client.database.save_credentials(account['provider_account_id'], session_data)
-        with health_client.database.connect() as conn:
-            conn.execute("UPDATE provider_accounts SET status='active',disconnected_at=NULL WHERE provider_account_id=?", (account['provider_account_id'],))
+    # The account (keyed by the Google Health identity, never email) and its grant live in Postgres: the sync
+    # worker keeps an encrypted copy of the tokens (offline access, so it can refresh).
+    await asyncio.to_thread(_store_sync_grant, health_user_id, tokens, session_data['user_email'], session_data['user_name'])
 
     response = RedirectResponse(f"{FRONTEND_URL}/?connected=true")
     response.delete_cookie(OAUTH_COOKIE_NAME)
     set_session(response, session_data)
     return response
+
+
+def _store_sync_grant(health_user_id: str, tokens: dict, email: str, name: str) -> None:
+    """Stores the grant in Postgres oauth_tokens for the sync worker and starts a forced sync, as pulse's
+    OAuth callback does. Off when the sync is not enabled (SYNC_WORKER=0, no DATABASE_URL or credentials).
+    A failure is logged as a safe code and never blocks sign-in: the existing cookie path keeps working."""
+    from sync import worker
+    if not worker.enabled():
+        return
+    from sync.oauth import GoogleError, ensure_credential_key, save_login_grant
+    try:
+        from pg.db import pool
+        ensure_credential_key()
+        with pool().connection() as conn:
+            user_id = save_login_grant(conn, health_user_id, tokens, email, name)
+        worker.request_sync(user_id, force=True)
+    except Exception as err:  # noqa: BLE001
+        reason = str(err) if isinstance(err, GoogleError) else type(err).__name__
+        logging.getLogger('ojas.sync').error('[auth] storing the Google grant for sync failed: %s', reason)
+
+
+def _forget_sync_grant(health_user_id: str) -> None:
+    """Disconnect: forget the Postgres grant so the worker stops syncing (the stored data stays)."""
+    from sync import worker
+    if not worker.enabled():
+        return
+    from sync.oauth import forget_grant, user_id_for
+    try:
+        from pg.db import pool
+        with pool().connection() as conn:
+            user_id = user_id_for(conn, health_user_id)
+            if user_id is not None:
+                forget_grant(conn, user_id)
+    except Exception as err:  # noqa: BLE001
+        logging.getLogger('ojas.sync').error('[auth] forgetting the sync grant failed: %s', type(err).__name__)
 
 
 @router.get("/status")
@@ -307,14 +332,7 @@ async def disconnect(request: Request):
     """Clear session cookie — user returns to mock mode."""
     session = get_session(request) or {}
     if session.get('health_user_id'):
-        from health_database import database
-        db = database()
-        account = db.account(session['health_user_id'])
-        if account:
-            with db.connect() as conn:
-                conn.execute("UPDATE provider_accounts SET status='disconnected',disconnected_at=? WHERE provider_account_id=?", (int(time.time()), account['provider_account_id']))
-                conn.execute('DELETE FROM provider_credentials WHERE provider_account_id=?', (account['provider_account_id'],))
-                conn.execute('UPDATE scheduled_jobs SET enabled=0 WHERE provider_account_id=?', (account['provider_account_id'],))
+        await asyncio.to_thread(_forget_sync_grant, session['health_user_id'])
     response = JSONResponse({"disconnected": True})
     clear_session(response)
     return response

@@ -35,6 +35,8 @@ export interface HomeMetricRow {
 }
 export interface HomeMetrics {
   is_mock: boolean; date: string; strain: StrainData; activities: ActivitySummary[]; rows: HomeMetricRow[];
+  /** pulse's wear streak as of today (null on past days, demo, or no streak). */
+  wear_streak?: { days: number; as_of: string } | null;
 }
 export interface ActivityData extends ActivitySummary {
   date: string; is_mock: boolean; steps: number | null; calories: number | null;
@@ -136,7 +138,11 @@ export interface StrainAnalytics {
   days: StrainDay[];
   previous_days: StrainDay[];
   prior_30_day_averages: Record<StrainMetric, number | null>;
+  /** pulse's 7,000-step goal streaks, only with metric=steps. */
+  steps_goal?: StepsGoal;
 }
+
+export interface StepsGoal { target: number; streak: number; longest: number; met: number; days: number }
 
 export interface SleepStages {
   deep_minutes: number;
@@ -247,6 +253,8 @@ export interface SleepAnalyticsDay {
   hours_percentage?: number | null;
   wake_events?: number | null;
   need_components?: { baseline: number; strain: number; debt: number; nap_credit: number } | null;
+  /** The sleep-debt ledger (minutes) as of this night; not part of the need. */
+  sleep_debt_minutes?: number | null;
   segments?: { stage: SleepStage; start: string; end: string }[];
 }
 export interface SleepAnalytics {

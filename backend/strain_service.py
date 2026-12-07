@@ -1,30 +1,18 @@
-"""Assemble Google inputs, cache daily calculations, and serialize cardio strain."""
+"""Assemble Strain inputs, calculate days, and serialize cardio strain."""
 import asyncio
 from bisect import bisect_left, bisect_right
 from collections import OrderedDict
 from datetime import date, datetime, timedelta, timezone
 import time
-import hashlib
-import json
 
 import demo_athlete
-from google_health_client import _local_datetime
+from health_reader import _local_datetime
 from models import StrainResponse
 from provider_payload import payload_boundary
 from strain import StrainConfig, calculate_strain, day_window, strain_analytics
 
 
 _daily_cache = OrderedDict()
-_calculation_locks = {}
-
-
-def strain_profile(client, age, config):
-    return hashlib.sha256(repr(('strain-v3-midnight', str(getattr(client, 'strain_timezone', timezone.utc)),
-        age, getattr(client, 'strain_sex', 'm'), getattr(client, 'strain_sex_defaulted', True), config)).encode()).hexdigest()
-
-
-def finalized_key(client, day, age, config):
-    return f'finalized-strain:{strain_profile(client, age, config)}:{day}'
 
 
 def _encode_day(value):
@@ -44,57 +32,16 @@ def _decode_day(value):
 
 
 async def load_strain_days(client, start, end, now, age, config=StrainConfig()):
-    """Reuse durable daily results before loading any raw heart-rate history."""
-    tz = getattr(client, 'strain_timezone', timezone.utc)
-    sex = getattr(client, 'strain_sex', 'm')
-    defaulted = getattr(client, 'strain_sex_defaulted', True)
-    hr_max = getattr(client, 'strain_hr_max', None)
-    store = getattr(client, 'store', None)
-    if store is None:
-        inputs = await fetch_strain_inputs(client, start, end)
-        values = calculate_days(start, end, now, tz, age, sex, defaulted, inputs, config,
-                                getattr(client, 'account_key', None), hr_max)
-        return values, inputs[1]
-    account = client.account_key
-    profile = strain_profile(client, age, config)
-    days = [start + timedelta(days=i) for i in range((end - start).days + 1)]
-    keys = {day: f'{profile}:{day}' for day in days}
-    current_day = now.astimezone(tz).date()
-    if hr_max is not None and current_day in keys:
-        # A personal max HR applies from today onward. Daytime samples are not
-        # retained, so earlier days keep the scores already saved for them.
-        keys[current_day] = f'{profile}:hrmax{hr_max}:{current_day}'
-    finalized = {day: finalized_key(client, day, age, config) for day in days if day < now.astimezone(tz).date()}
-    lock = _calculation_locks.setdefault((asyncio.get_running_loop(), account, profile), asyncio.Lock())
-    async with lock:
-        cached = await asyncio.to_thread(store.days_read, account, list(keys.values()) + list(finalized.values()),
-                                         now=0 if getattr(client, 'stored_only', False) else None)
-        values = {day: json.loads(cached[key], object_hook=_decode_day) for day, key in keys.items() if key in cached}
-        values.update({day: json.loads(cached[key], object_hook=_decode_day) for day, key in finalized.items() if key in cached})
-        missing = [day for day in days if day not in values]
-        if missing:
-            # Only expired/missing days need raw inputs, rather than the whole month.
-            lower, upper = min(missing), max(missing)
-            inputs = await fetch_strain_inputs(client, lower, upper)
-            version = await asyncio.to_thread(store.calculation_version, account)
-            calculated = await asyncio.to_thread(calculate_days, lower, upper, now, tz,
-                                                 age, sex, defaulted, inputs, config, None, hr_max)
-            entries = []
-            today = now.astimezone(tz).date()
-            for day, value in calculated.items():
-                window = value['day_window']
-                value['_sessions'] = [s for s in inputs[1] if s['end'] >= window['start'] and s['start'] <= window['end']]
-                ttl = 60 if day == today else 900 if day >= today - timedelta(days=3) else 86400
-                entries.append((keys[day], time.time() + ttl, json.dumps(value, default=_encode_day)))
-            await asyncio.to_thread(store.days_write, account, entries, version)
-            # A missing day can span a finalized day. Never replace its full-day
-            # result with a recalculation using only the retained night samples.
-            values.update({day: value for day, value in calculated.items() if day in missing})
-        sessions = {}
-        for value in values.values():
-            for session in value.get('_sessions', []):
-                sessions[(session['start'], session['end'], session['activity_name'])] = session
-        return {day: values[day] for day in days}, list(sessions.values())
+    """(values by day, sessions) for start..end. Connected (Postgres) clients use strain_days: finalized past days
+    are read, never recomputed. Other readers (in-memory fixtures) compute every day from their inputs."""
+    if getattr(client, 'backend', None) == 'postgres':
+        from strain_days import load_strain_days as load_postgres
+        return await load_postgres(client, start, end, now, age, config)
+    inputs = await fetch_strain_inputs(client, start, end)
+    values = calculate_days(start, end, now, getattr(client, 'strain_timezone', timezone.utc), age,
+                            getattr(client, 'strain_sex', 'm'), getattr(client, 'strain_sex_defaulted', True),
+                            inputs, config, getattr(client, 'account_key', None), getattr(client, 'strain_hr_max', None))
+    return values, inputs[1]
 
 
 @payload_boundary

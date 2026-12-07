@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock
 import pytest
 from hypothesis import given, settings, strategies as st
 
-from google_health_client import GoogleHealthClient
+from health_reader import HealthReader
 from test_adapter_fuzz import payload, finite_tree
 
 
@@ -29,7 +29,7 @@ RECIPES = {
 @given(payload)
 def test_daily_provider_adapters_validate_types(adapter, value):
     async def run():
-        client = GoogleHealthClient('synthetic')
+        client = HealthReader()
         client._points = AsyncMock(return_value=[value])
         try:
             result = await RECIPES[adapter](client)
@@ -40,7 +40,7 @@ def test_daily_provider_adapters_validate_types(adapter, value):
 
 
 def test_physical_provider_timestamp_requires_offset():
-    from google_health_client import _local_datetime
+    from health_reader import _local_datetime
     with pytest.raises(ValueError):
         _local_datetime('2026-10-07T00:00:00', '0s')
 
@@ -54,7 +54,7 @@ def test_physical_provider_timestamp_requires_offset():
 @given(st.one_of(st.booleans(), st.floats(), st.text(max_size=20), st.integers()))
 def test_daily_scalar_outputs_are_finite_and_not_boolean(adapter, field, key, value):
     async def run():
-        client = GoogleHealthClient('synthetic')
+        client = HealthReader()
         client._points = AsyncMock(return_value=[{field: {key: value}}])
         try:
             result = await RECIPES[adapter](client)

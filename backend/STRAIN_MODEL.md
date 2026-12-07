@@ -79,7 +79,7 @@ Keep L fixed while comparing effort logs. Higher L lowers the score for the same
 
 - Calculator: `strain.py`.
 - Added: `backend/strain_service.py`, `backend/test_cardio_strain.py`, `backend/requirements-dev.txt`, this report.
-- Backend integration: `backend/main.py`, `backend/models.py`, `backend/google_health_client.py`, `backend/strain_analytics.py`, `backend/mock_data.py`, `backend/mock_recovery.py`, `backend/requirements.txt`.
+- Backend integration: `backend/main.py`, `backend/models.py`, `backend/health_reader.py`, `backend/pg_source.py`, `backend/strain_days.py`, `backend/strain_analytics.py`, `backend/mock_data.py`, `backend/mock_recovery.py`, `backend/requirements.txt`.
 - Regression adaptations: `backend/test_health.py`, `backend/test_recovery_analytics.py`, `backend/test_recovery_integration.py`, `backend/test_sleep_need_integration.py`, `backend/test_strain_analytics.py`.
 - Documentation: `backend/SLEEP_NEED.md` now describes the adapter; `STRAIN_REVIEW.md` points its historical review to this implemented model.
 - UI connection: `frontend/lib/api.ts`, `frontend/lib/types.ts`, `frontend/lib/strain.ts`, `frontend/lib/strain.test.mjs`, `frontend/app/strain/page.tsx`, `frontend/components/StrainTrendDetail.tsx`, `frontend/components/StrainBreakdown.tsx`, `frontend/components/StrainGuide.tsx`, and the missing-score display in `frontend/app/page.tsx`. The existing screenshot-based layout is retained.

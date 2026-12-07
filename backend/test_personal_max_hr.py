@@ -1,5 +1,4 @@
 """A user-entered max heart rate replaces the age estimate in cardio Strain."""
-import asyncio
 from datetime import datetime, timedelta, timezone
 import math
 from unittest.mock import AsyncMock, patch
@@ -8,9 +7,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from main import app
-from google_health_client import GoogleHealthClient
+from health_reader import HealthReader
 from strain import calculate_strain, sustained_peak
-from strain_service import calculate_days, load_strain_days, _daily_cache
+from strain_service import calculate_days, _daily_cache
+from reader_testing import serve_reader
 
 
 BASE = datetime(2026, 10, 5, 7, tzinfo=timezone.utc)
@@ -71,44 +71,13 @@ def test_day_cache_is_scoped_by_personal_max():
     assert first[day]['params']['hr_max_source'] == 'age_estimate' and second[day]['params']['hr_max'] == 200
 
 
-class Store:
-    def __init__(self):
-        self.saved = {}
-
-    def days_read(self, account, keys, now=None):
-        return {key: self.saved[key] for key in keys if key in self.saved}
-
-    def days_write(self, account, entries, version):
-        self.saved.update({key: payload for key, _, payload in entries})
-
-    def calculation_version(self, account):
-        return 1
-
-
-def test_personal_max_applies_from_today_and_keeps_saved_days():
-    today, now = BASE.date(), BASE + timedelta(hours=14)
-    client = type('Client', (), {})()
-    client.account_key, client.store, client.strain_timezone = 'a', Store(), timezone.utc
-    client.get_intraday_heart_rate = AsyncMock(return_value=steady() + steady(start=BASE - timedelta(days=1)))
-    client.get_workout_sessions = AsyncMock(return_value=[])
-    client.get_sleep_stage_points = AsyncMock(return_value=[])
-    client.get_health_history = AsyncMock(return_value={})
-    yesterday = today - timedelta(days=1)
-    before, _ = asyncio.run(load_strain_days(client, yesterday, today, now, 30))
-    client.strain_hr_max = 200
-    after, _ = asyncio.run(load_strain_days(client, yesterday, today, now, 30))
-    assert after[today]['params']['hr_max'] == 200 and after[today]['strain'] < before[today]['strain']
-    assert after[yesterday]['strain'] == before[yesterday]['strain']
-    assert after[yesterday]['params']['hr_max'] == pytest.approx(187)
-
-
 def test_max_hr_header_is_validated_and_used():
-    client = GoogleHealthClient('max-hr-fixture')
+    client = HealthReader()
     client.get_intraday_heart_rate = AsyncMock(return_value=steady())
     client.get_workout_sessions = AsyncMock(return_value=[])
     client.get_sleep_stage_points = AsyncMock(return_value=[])
     client.get_health_history = AsyncMock(return_value={})
-    with patch('main._get_token', AsyncMock(return_value='test')), patch('main.GoogleHealthClient', return_value=client), patch('main._compute_connected_recovery', AsyncMock(return_value=type('Recovery', (), {'score': None})())):
+    with patch('main._get_token', AsyncMock(return_value='test')), serve_reader(client), patch('main._compute_connected_recovery', AsyncMock(return_value=type('Recovery', (), {'score': None})())):
         headers = {'X-User-Age': '30', 'X-User-Sex': 'm'}
         result = TestClient(app).get('/api/strain?date=2026-10-05', headers={**headers, 'X-User-Max-HR': '200'}).json()
         assert result['params']['hr_max'] == 200 and result['params']['hr_max_source'] == 'profile'

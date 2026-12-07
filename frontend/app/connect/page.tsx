@@ -9,8 +9,11 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { api, ageOn } from '@/lib/api';
+import { lastSyncedAt } from '@/lib/syncStatus';
 import type { AuthStatus } from '@/lib/types';
+import { parseSeedForm, SEED_FIELDS, type BaselineSeed, type SeedMetric } from '@/lib/baselineSeed';
 import styles from './page.module.css';
+import { BodyProfileCard, NotificationsCard } from './FeatureSettings';
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -19,13 +22,60 @@ function todayIso() {
   return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
 }
 
+const INPUT_STYLE = { width: '100%', margin: '6px 0 10px', padding: 12, borderRadius: 10, border: '1px solid #454545', background: '#151515', color: '#FFFFFF', fontSize: 16 } as const;
+const EMPTY_SEED: Record<SeedMetric, { low: string; high: string }> = { hrv: { low: '', high: '' }, rhr: { low: '', high: '' }, respiratory_rate: { low: '', high: '' } };
+
+/** The one-time Fitbit baseline seed (backend/baseline_seed.py): a form until saved, then read-only. */
+function BaselineSeedCard() {
+  const [seed, setSeed] = useState<BaselineSeed | null>(null);
+  const [form, setForm] = useState(EMPTY_SEED);
+  const [confirming, setConfirming] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => { api.getBaselineSeed().then(setSeed).catch(reason => setError(reason instanceof Error ? reason.message : 'Could not load your baselines.')); }, []);
+  const set = (metric: SeedMetric, end: 'low' | 'high', value: string) => { setForm(current => ({ ...current, [metric]: { ...current[metric], [end]: value } })); setConfirming(false); setError(''); };
+  const save = async () => {
+    const parsed = parseSeedForm(form);
+    if ('error' in parsed) { setError(parsed.error); setConfirming(false); return; }
+    if (!confirming) { setConfirming(true); return; }
+    setSaving(true);
+    try { setSeed(await api.saveBaselineSeed(parsed.ranges)); setConfirming(false); }
+    catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not save. Please retry.'); }
+    finally { setSaving(false); }
+  };
+  return <div className={`card ${styles.setupCard}`}>
+    <p className="section-title" style={{ marginBottom: 10 }}>Your Fitbit baselines</p>
+    {!seed ? <p className={styles.setupText} role={error ? 'alert' : 'status'}>{error || 'Loading…'}</p> : seed.saved ? <>
+      <p className={styles.setupText}>Saved {seed.entered_at ? new Date(seed.entered_at).toLocaleDateString() : ''} from the Fitbit app. These are locked: from now on only your own nights update your baseline.</p>
+      {SEED_FIELDS.map(field => { const m = seed.metrics[field.metric]; return <p key={field.metric} className={styles.setupText}>
+        <strong>{field.label}:</strong> {m.low != null && m.high != null ? `${m.low}–${m.high} ${field.unit}` : 'not entered'}
+        {m.low != null && (m.reference ? <> · counts as {m.pseudo_nights} of Recovery&apos;s {seed.window.days} reference nights today ({seed.own_nights[field.metric]} are your own)</>
+          : <> · waits for 7 nights with both Fitbit&apos;s resting heart rate and ours ({m.method_pairs ?? 0} so far), since Fitbit measures it differently</>)}
+      </p>; })}
+    </> : <>
+      <p className={styles.setupText}>Optional, and only once. Copy the personal ranges the Fitbit app shows (Health Metrics) so Recovery has a reference while it collects your own nights. As your own nights fill Recovery&apos;s 60-day window they replace these; after that they have no effect. Skin temperature is left out: Fitbit shows it as a change from its own baseline, which Recovery cannot use.</p>
+      {SEED_FIELDS.map(field => <fieldset key={field.metric} style={{ border: 0, marginTop: 8 }}>
+        <legend className={styles.setupText}>{field.label} ({field.unit})</legend>
+        <div style={{ display: 'flex', gap: 10 }}>
+          <input aria-label={`${field.label} low`} placeholder="Low" type="number" inputMode="decimal" step={field.step} min={field.limits[0]} max={field.limits[1]} value={form[field.metric].low} onChange={event => set(field.metric, 'low', event.target.value)} style={INPUT_STYLE} />
+          <input aria-label={`${field.label} high`} placeholder="High" type="number" inputMode="decimal" step={field.step} min={field.limits[0]} max={field.limits[1]} value={form[field.metric].high} onChange={event => set(field.metric, 'high', event.target.value)} style={INPUT_STYLE} />
+        </div>
+      </fieldset>)}
+      {confirming && <p className={styles.setupText} role="status">Saving is final: these ranges cannot be edited later. Press again to confirm.</p>}
+      <button type="button" className="btn btn-primary" disabled={saving} onClick={save}>{saving ? 'Saving…' : confirming ? 'Confirm and save' : 'Save baselines'}</button>
+      {confirming && <button type="button" className="btn btn-secondary" style={{ marginLeft: 10 }} onClick={() => setConfirming(false)}>Cancel</button>}
+      {error && <p className={styles.error} role="alert">{error}</p>}
+    </>}
+  </div>;
+}
+
 export default function ConnectPage() {
   const router = useRouter();
   const [status, setStatus] = useState<AuthStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [disconnecting, setDisconnecting] = useState(false);
   const [syncing, setSyncing] = useState(false);
-  const [lastSynced, setLastSynced] = useState<string | null>(null);
+  const [lastSynced, setLastSynced] = useState<number | null>(null);
   const [error, setError] = useState('');
   const [birthDate, setBirthDate] = useState('');
   const [ageSaved, setAgeSaved] = useState('');
@@ -35,7 +85,7 @@ export default function ConnectPage() {
   const [maxHrError, setMaxHrError] = useState('');
 
   useEffect(() => {
-    if (status?.connected) api.getDataStatus().then(data => setLastSynced(data.last_synced_at)).catch(() => {});
+    if (status?.connected) api.getSyncStatus().then(data => setLastSynced(lastSyncedAt(data))).catch(() => {});
     // The account's saved birth date wins over this device's copy.
     if (status?.connected) api.getProfile().then(profile => {
       if (!profile.birth_date) return;
@@ -118,12 +168,16 @@ export default function ConnectPage() {
             {disconnecting ? 'Disconnecting...' : 'Disconnect Device'}
           </button>
           <p className={styles.setupText} style={{ marginTop: 16 }}>
-            {lastSynced ? `Last fetched: ${new Date(lastSynced).toLocaleString()}` : 'No readings stored yet.'}
-            {' '}Opening the app checks activities, steps and Strain, then waits 15 minutes before the next check.
+            {lastSynced != null ? `Last fetched: ${new Date(lastSynced).toLocaleString()}` : 'No readings stored yet.'}
+            {' '}Google Health syncs every 15 minutes, and when you open the app if the last sync is over 5 minutes old.
           </p>
           <button className="btn btn-primary btn-full" disabled={syncing || disconnecting} style={{ marginTop: 12 }} onClick={async () => {
             setSyncing(true); setError('');
-            try { await api.syncNow(); router.push('/'); }
+            try {
+              const result = await api.syncNow();
+              if (!result.ok) throw new Error('Sync failed. Your saved stats are still available.');
+              router.push('/');
+            }
             catch (reason) { setError(reason instanceof Error ? reason.message : 'Sync could not start.'); setSyncing(false); }
           }}>{syncing ? 'Starting sync…' : 'Sync now'}</button>
           {error && <p className={styles.error} role="alert">{error}</p>}
@@ -241,6 +295,9 @@ export default function ConnectPage() {
         {maxHrNote && <p className={styles.setupText} role="status">{maxHrNote}</p>}
         {maxHrError && <p className={styles.error} role="alert">{maxHrError}</p>}
       </div>
+      {status?.connected && <BaselineSeedCard />}
+      {status?.connected && <BodyProfileCard />}
+      {status?.connected && <NotificationsCard />}
       <div className={`card ${styles.setupCard}`}>
         <p className="section-title" style={{ marginBottom: 10 }}>Install on iPhone</p>
         <p className={styles.setupText}>Open the deployed Ojas site in Safari, tap Share, then Add to Home Screen. A secure HTTPS address is required outside local development. Device readings still need Google Health access.</p>

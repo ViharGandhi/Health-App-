@@ -52,16 +52,17 @@ export default function SleepAnalyticsCards({ analytics, stress, stressError }: 
       <div className={styles.track}><span style={{ width: `${100 * (night.asleep_minutes ?? 0) / max}%` }} /></div>
       <div className={styles.needTrack} style={{ width: `${100 * (need ?? 0) / max}%` }}>{components && (['baseline', 'strain', 'debt'] as const).map((key, i) => <span key={key} style={{ width: `${100 * components[key] / Math.max(grossNeed, 1)}%`, background: ['#55585E', '#008ADF', '#D2D3D6'][i] }} />)}</div>
       <div className={styles.row}><span>SLEEP NEEDED</span><strong>{duration(need)}</strong></div>
-      {night.need_components && <div className={styles.components}>{(['baseline', 'strain', 'debt'] as const).map((key, i) => <div className={styles.component} key={key}>
-        <span className={styles.swatch} style={{ background: ['#55585E', '#008ADF', '#D2D3D6'][i] }} />{['Baseline sleep', 'Recent strain', 'Sleep debt added'][i]}<strong>{key !== 'baseline' ? '+' : ''}{duration(night.need_components![key])}</strong>
+      {night.need_components && <div className={styles.components}>{(['baseline', 'strain'] as const).map((key, i) => <div className={styles.component} key={key}>
+        <span className={styles.swatch} style={{ background: ['#55585E', '#008ADF'][i] }} />{['Baseline sleep', 'Recent strain'][i]}<strong>{key !== 'baseline' ? '+' : ''}{duration(night.need_components![key])}</strong>
       </div>)}
         {components && components.nap_credit > 0 && <div className={styles.component}><span className={styles.swatch} style={{ background: '#6D97B1' }} />Nap credit<strong>−{duration(components.nap_credit)}</strong></div>}
         {Math.abs(limitAdjustment) > .01 && <div className={styles.component}><span className={styles.swatch} style={{ background: '#979FA8' }} />Sleep-need limit adjustment<strong>{limitAdjustment >= 0 ? '+' : '−'}{duration(Math.abs(limitAdjustment))}</strong></div>}
       </div>}
-      <p className={styles.note}>{need == null ? 'Sleep-need estimate unavailable for this night.' : 'App estimate · Includes weighted sleep debt and nap credit.'}</p>
+      {night.sleep_debt_minutes != null && <div className={`${styles.row} ${styles.separator}`}><span>SLEEP DEBT</span><strong>{duration(night.sleep_debt_minutes)}</strong></div>}
+      <p className={styles.note}>{need == null ? 'Sleep-need estimate unavailable for this night.' : analytics.is_mock ? 'App estimate · Includes weighted sleep debt and nap credit.' : 'App estimate · 75th percentile of your last 28 nights of sleep, kept between 8 and 9.5 h.'}</p>
     </Link>
     <Link href="/sleep/consistency" className={`${styles.card} ${styles.cardLink}`}>
-      <div className={styles.heading}>SLEEP CONSISTENCY<span className={styles.info} title="Timing score compared with the four preceding nights; not a clinical measure.">i</span></div>
+      <div className={styles.heading}>SLEEP CONSISTENCY<span className={styles.info} title="Sleep Regularity Index over the past 7 days, naps included: how often you are asleep or awake at the same times 24 h apart. Not a clinical measure.">i</span></div>
       <DailyScore value={night.consistency} baseline={analytics.prior_30_averages.consistency} />
       <div className={styles.guide}>USUAL BED / WAKE TIME</div>
       <Chart days={analytics.days.slice(-5)} kind="timing" guides daily />

@@ -50,21 +50,7 @@ Only three sleep sessions were available in the preceding 14-day query, below
 the seven-previous-night baseline minimum. This inspection did not verify HRV
 start/end semantics. HR coverage still rejects gaps and invalid BPM readings.
 
-Connected results are upserted by sleep ID into the local SQLite database at
-`backend/data/sleep_stress.sqlite3`; valid windows are stored alongside each
-record. Override with `SLEEP_STRESS_DB_PATH`. The schema is in
-`migrations/001_sleep_stress.sql`. A manual late-sync backfill script defaults to
-the last three days and requires a live access token plus the verified HRV anchor:
-
-```powershell
-cd backend
-..\.venv\Scripts\python.exe backfill_sleep_stress.py --days 3
-```
-
-Google's [webhook documentation](https://developers.google.com/health/webhooks)
-requires a registered public HTTPS subscriber, an authorization challenge, and
-verification of its rotating signed payloads. This local cookie-session app has
-no subscriber credentials or server-side user token mapping, so it does not
-register or expose a webhook receiver. Connected page requests and the manual
-backfill recompute late syncs. A live subscription must be completed after Cloud
-access and signed webhook fixtures are available.
+With a configured HRV anchor, connected results are upserted by user and sleep ID
+into Postgres `sleep_stress_results`; the valid windows they were scored from are
+stored in `sleep_stress_windows` (`pg/migrations/0003_results.sql`). Inputs are read
+from the Postgres store the sync worker fills; requests never call Google.

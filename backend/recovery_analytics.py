@@ -55,7 +55,8 @@ def typical_ranges(history: dict, day: date, age=None, *, diagnostics: dict | No
 
 
 def build_recovery_analytics(history: dict, sleeps: list[dict], end: date, timeframe: str,
-                             current: dict, *, is_mock: bool, demo_mode: str = "estimate", age=None) -> dict:
+                             current: dict, *, is_mock: bool, demo_mode: str = "estimate", age=None,
+                             seed=None) -> dict:
     start = range_start(end, timeframe)
     previous_end = start - timedelta(days=1)
     previous_start = range_start(previous_end, timeframe)
@@ -66,7 +67,7 @@ def build_recovery_analytics(history: dict, sleeps: list[dict], end: date, timef
     day = previous_start
     while day <= end:
         key = day.isoformat()
-        reading = recovery_from_history(history, day, age=age)
+        reading = recovery_from_history(history, day, age=age, seed=seed)
         sleep = sleep_by_date.get(key, {})
         row = {"date": key, "recovery": reading.percent, "zone": reading.zone,
                "confidence": reading.confidence, "sleep_context_missing": True,

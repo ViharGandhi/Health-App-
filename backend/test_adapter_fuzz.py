@@ -6,8 +6,8 @@ import math
 from hypothesis import given, settings, strategies as st
 import pytest
 
-from google_health_client import _local_datetime, _google_date, _valid_sleep_summary
-from health_read_store import point_clock
+from health_reader import _local_datetime, _google_date, _valid_sleep_summary
+from health_reader import point_clock
 from sleep_stage_ranges import adapt_google_sleep as stage_sleep, stats_from_dict
 from sleep_stress import adapt_google_sleep as stress_sleep, adapt_google_hr, adapt_google_hrv
 from sleep_heart_rate import select_sleep

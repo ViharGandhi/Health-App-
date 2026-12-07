@@ -73,6 +73,34 @@ The sleep modifier inherits the app's existing strain capacity and age-based
 heart-rate-zone estimates. Confidence labels describe data availability under
 the requested thresholds; they do not validate wearable measurement accuracy.
 
+## One-time baseline seed from the Fitbit app
+
+`baseline_seed.py`. The user may enter, once, the personal ranges the official Fitbit app shows for HRV, resting
+HR and breathing rate (Settings, `/connect`; `GET`/`PUT /api/baseline-seed`). Saved ranges are locked: stored as
+`baselines` rows with source `manual`, at most one per metric (0005), and a second save is refused (409).
+
+- **Conversion:** the inverse of the app's own "typical range" (median ± one robust SD, HRV in log space):
+  HRV center = (ln low + ln high)/2, spread = (ln high − ln low)/2; RHR and breathing center = midpoint,
+  spread = half-width.
+- **Blending:** for the day being scored, each day of the D−67…D−8 window that precedes the user's first own reading
+  of that metric gets one pseudo-night: the seed's normal quantiles, scaled so that alone they give exactly its center
+  and spread under the median/MAD reference. Real nights replace them as the window slides; once the window starts on
+  or after the first own reading the seed has no effect. Later gaps are never filled. RHR pseudo-nights carry the
+  method of today's reading (our sleep resting HR), and are added only when today has one.
+- Pseudo-nights can end `building_reference`, but `baseline_days`, `rhr_baseline_days` and the confidence label
+  count own nights only. `status_reason` mentions the seed while it counts. The formula is unchanged, no response
+  field is added, and without a seed every result is identical (golden test).
+- Historical days in `/api/recovery/analytics` are computed on read, so they also use the seed. Typical ranges and
+  Health Monitor stay own-data only.
+- Skin temperature is not seeded: the Fitbit app shows a variation from its baseline, while Recovery's reference is
+  the absolute nightly temperature, so the range has no center to map onto. Breathing rate only feeds the illness
+  flag, which also needs a temperature reference, so its seed rarely matters.
+- Resting HR changes method too: the Fitbit app's range is Fitbit's daily resting HR, while Recovery compares our
+  sleep resting HR, which ran a median 5.3 bpm lower (2.9-9.1 bpm, 24 paired days) on the real account. The seed's
+  center is moved by the median of (our sleep RHR − Fitbit's daily RHR) over the user's own days with both; with
+  fewer than 7 such days the resting-HR seed is not used. Uncorrected, the seed would have read every own night as
+  "better than usual" for weeks.
+
 ## Response and scope
 
 Connected `/api/recovery` adds `z`, `percent`, `zone`, `confidence`, `estimated`,

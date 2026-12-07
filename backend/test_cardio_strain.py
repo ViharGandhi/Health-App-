@@ -4,14 +4,18 @@ import math
 from zoneinfo import ZoneInfo
 from unittest.mock import AsyncMock, patch
 
-import httpx
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
 from main import app
-from google_health_client import GoogleHealthClient
+from health_reader import HealthReader
 from strain import StrainConfig, calculate_strain, clean_samples, day_window, strain_analytics, strain_label, strain_score
 from strain_service import calculate_days, demo_inputs, sleep_windows, _daily_cache
+from reader_testing import serve_reader
+
+# The fake clients here are not Postgres; pulse's stored features use their defaults.
+pytestmark = pytest.mark.usefixtures('pulse_store_stub')
 
 
 BASE = datetime(2026, 10, 5, 7, tzinfo=timezone.utc)
@@ -174,21 +178,21 @@ def test_config_overrides_and_validation():
 
 
 def test_connected_api_contract_error_and_demo_use_same_renderer():
-    client = GoogleHealthClient('test')
+    client = HealthReader()
     client.get_intraday_heart_rate = AsyncMock(return_value=samples())
     client.get_workout_sessions = AsyncMock(return_value=[{'start': BASE, 'end': BASE + timedelta(minutes=45), 'activity_name': 'Run', 'exercise_type': 'RUNNING'}])
     client.get_sleep_stage_points = AsyncMock(return_value=[])
     client.get_health_history = AsyncMock(return_value={'rhr': [{'date': str(BASE.date()), 'value': 56}]})
-    with patch('main._get_token', AsyncMock(return_value='test')), patch('main.GoogleHealthClient', return_value=client), patch('main._compute_connected_recovery', AsyncMock(return_value=type('Recovery', (), {'score': 67})())):
+    with patch('main._get_token', AsyncMock(return_value='test')), serve_reader(client), patch('main._compute_connected_recovery', AsyncMock(return_value=type('Recovery', (), {'score': 67})())):
         response = TestClient(app).get('/api/strain?date=2026-10-05', headers={'X-User-Age': '30', 'X-User-Sex': 'm'})
         assert response.status_code == 200
         payload = response.json()
         assert payload['mode'] == 'connected' and payload['strain'] == math.floor(calc()['strain'] * 10) / 10
         assert payload['params']['hr_max'] == 187 and payload['max_hr'] == 160
         assert payload['analytics']['strain_target']['status'] == 'on'
-        client.get_intraday_heart_rate.side_effect = httpx.RequestError('offline')
+        client.get_intraday_heart_rate.side_effect = psycopg.OperationalError('offline')
         error = TestClient(app).get('/api/strain?date=2026-10-05', headers={'X-User-Age': '30'})
-        assert error.status_code == 502 and 'strain' not in error.json()
+        assert error.status_code == 503 and 'strain' not in error.json()
     demo = TestClient(app).get('/api/strain?demo=true').json()
     assert set(demo) == set(payload) and demo['mode'] == 'demo'
     assert demo['coverage'] == pytest.approx(15 / 22)  # Demo supplies HR from 07:00–22:00.
@@ -212,12 +216,12 @@ def test_demo_history_does_not_change_when_the_selected_end_date_changes():
 
 
 def test_connected_missing_age_and_invalid_profile_headers():
-    client = GoogleHealthClient('profile-fixture')
+    client = HealthReader()
     client.get_intraday_heart_rate = AsyncMock(return_value=samples())
     client.get_workout_sessions = AsyncMock(return_value=[])
     client.get_sleep_stage_points = AsyncMock(return_value=[])
     client.get_health_history = AsyncMock(return_value={})
-    with patch('main._get_token', AsyncMock(return_value='test')), patch('main.GoogleHealthClient', return_value=client), patch('main._compute_connected_recovery', AsyncMock(return_value=type('Recovery', (), {'score': None})())):
+    with patch('main._get_token', AsyncMock(return_value='test')), serve_reader(client), patch('main._compute_connected_recovery', AsyncMock(return_value=type('Recovery', (), {'score': None})())):
         result = TestClient(app).get('/api/strain?date=2026-10-05').json()
         assert result['age_missing'] and result['strain'] is None and result['zone_minutes'] is None
         assert TestClient(app).get('/api/strain', headers={'X-User-Age': '17'}).status_code == 400

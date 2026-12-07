@@ -1,14 +1,12 @@
 import asyncio
 from datetime import date, datetime, timedelta, timezone
-from unittest.mock import patch
+from unittest.mock import AsyncMock
 
 import pytest
 
-from google_health_client import GoogleHealthClient
-from health_read_store import HealthReadStore, read_range
+from health_reader import HealthReader
 from health_trends import build_health_response
 from sleep_rhr import METHOD, calculate_sleep_rhr
-from sleep_sync import sync_sleep_day
 from recovery_analytics import typical_ranges
 from recovery_score import recovery_from_history
 
@@ -64,76 +62,17 @@ def test_short_main_sleep_can_still_have_rhr():
     assert calculate_sleep_rhr(point, [reading(10, 64)])['value'] == 64
 
 
-def test_sleep_sync_calculates_once_and_survives_refresh_and_restart(tmp_path):
+def test_baseline_uses_only_saved_calculations_and_excludes_today():
     async def run():
-        path = tmp_path / 'health.db'
-        client = GoogleHealthClient('token', cache=True, account_id='user', store=HealthReadStore(path))
-        calls = []
-        async def fetch(kind, *args, **kwargs):
-            calls.append(kind)
-            assert kind != 'daily-resting-heart-rate'
-            return [night()] if kind == 'sleep' else [reading(10, 64), reading(12, 66)] if kind == 'heart-rate' else []
-        client._fetch_points = fetch
-        assert await sync_sleep_day(client, DAY, NOW, 0)
-        value = await client.get_resting_heart_rate(DAY)
-        assert value is not None
-        calls.clear()
-        with patch('sleep_sync.calculate_sleep_rhr', side_effect=AssertionError('recalculation')):
-            assert not await sync_sleep_day(client, DAY, NOW, 0)
-            assert not calls
-        client.store.expire_recent(client.account_key)
-        restarted = GoogleHealthClient('token', cache=True, account_id='user', store=HealthReadStore(path))
-        assert await restarted.get_resting_heart_rate(DAY) == value
-        other = GoogleHealthClient('token', cache=True, account_id='other', store=client.store)
-        assert await other.get_resting_heart_rate(DAY) is None
-        history = await restarted.get_health_history(DAY, DAY, ('rhr',))
-        assert history['rhr'][0]['method'] == METHOD
-    asyncio.run(run())
-
-
-def test_baseline_uses_only_saved_calculations_and_excludes_today(tmp_path):
-    async def run():
-        client = GoogleHealthClient('token', cache=True, account_id='user', store=HealthReadStore(tmp_path / 'health.db'))
-        for offset in range(8):
-            day = DAY - timedelta(days=offset)
-            client.store.save_sleep_rhr(client.account_key, day, str(day), {'value': 100 if offset == 0 else 60 + offset}, 0)
+        from sleep_rhr import saved_rhr_points
+        saved = saved_rhr_points([(str(DAY - timedelta(days=offset)), {'value': 100 if offset == 0 else 60 + offset})
+                                  for offset in range(8)])
+        client = HealthReader()
+        client._points = AsyncMock(side_effect=lambda kind, *a, **k: saved if kind == 'daily-resting-heart-rate' else [])
         history = await client.get_health_history(DAY - timedelta(days=14), DAY, ('rhr',))
         result = build_health_response(history, [], DAY - timedelta(days=7), DAY, '1W', False)
         assert result.metrics['rhr'][-1].baseline == 64
         assert result.metrics['rhr'][-2].baseline is None
-    asyncio.run(run())
-
-
-def test_provider_rhr_is_never_requested_without_store():
-    async def run():
-        client = GoogleHealthClient('token')
-        with patch.object(client, '_fetch_points', side_effect=AssertionError('provider RHR')):
-            assert await client.get_resting_heart_rate(DAY) is None
-    asyncio.run(run())
-
-
-def test_existing_logged_sleep_is_converted_from_cache_once(tmp_path):
-    async def run():
-        client = GoogleHealthClient('token', cache=True, account_id='user', store=HealthReadStore(tmp_path / 'health.db'))
-        sleep_query = read_range(f'sleep.interval.civil_end_time >= "{DAY}" AND sleep.interval.civil_end_time < "{DAY + timedelta(days=1)}"')
-        hr_query = read_range(f'heart_rate.sample_time.physical_time >= "{DAY}T00:00:00Z" AND heart_rate.sample_time.physical_time < "{DAY}T04:00:00Z"')
-        client.store.range_write(client.account_key, 'sleep', sleep_query, False, [night()])
-        client.store.range_write(client.account_key, 'heart-rate', hr_query, True, [reading(10, 64), reading(12, 66)])
-        client.store.finish_sleep_day(client.account_key, DAY, 'sleep/main', 0)
-        with patch.object(client, '_fetch_points', side_effect=AssertionError('remote read')):
-            assert await sync_sleep_day(client, DAY, NOW, 0)
-            assert not await sync_sleep_day(client, DAY, NOW, 0)
-        assert await client.get_resting_heart_rate(DAY) is not None
-    asyncio.run(run())
-
-
-def test_empty_calculation_stays_missing_and_does_not_retry(tmp_path):
-    async def run():
-        client = GoogleHealthClient('token', cache=True, account_id='user', store=HealthReadStore(tmp_path / 'health.db'))
-        client.store.finish_sleep_day(client.account_key, DAY, 'sleep/main', 0, calculate_sleep_rhr(night(), []))
-        with patch('sleep_sync.calculate_sleep_rhr', side_effect=AssertionError('recalculation')):
-            assert not await sync_sleep_day(client, DAY, NOW, 0)
-        assert await client.get_resting_heart_rate(DAY) is None
     asyncio.run(run())
 
 

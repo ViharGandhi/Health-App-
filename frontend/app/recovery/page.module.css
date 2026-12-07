@@ -92,3 +92,11 @@
 a:where(.trendCard, .metricRow):focus-visible, .selector select:focus-visible, .tabs button:focus-visible { outline: 2px solid #3299DD; outline-offset: 3px; }
 @media (max-width: 360px) { .period { align-items: flex-start; flex-direction: column; gap: 13px; } .periodNav { width: 100%; justify-content: space-between; } .metricName { font-size: 9px; } }
 @media (prefers-reduced-motion: reduce) { .ring circle { transition: none !important; } }
+/* Phase 6: Recovery forecast and the BEHAVIOR INSIGHTS card's journal effects (same card as .behavior). */
+.forecastValue { font: 700 24px/1 var(--font-display); letter-spacing: 0; }
+.behaviorLink { display: block; color: inherit; text-decoration: none; }
+.behaviorLink:focus-visible { outline: 2px solid #3299DD; outline-offset: 3px; }
+.impacts { margin-top: 12px; }
+.impactRow { display: flex; justify-content: space-between; align-items: center; min-height: 34px; border-bottom: 1px solid #FFFFFF17; font: 700 11px var(--font-body); color: #D0D6DB; }
+.impactRow strong { font: 700 17px var(--font-display); }
+.behaviorCta { display: inline-block; margin-top: 13px; font: 800 10px var(--font-body); letter-spacing: .07em; color: #8498E1; }

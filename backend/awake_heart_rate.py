@@ -101,43 +101,52 @@ def calculate_awake_hr(day, tz, heart, sleeps, activities):
     return result
 
 
-def read_baseline(store, account, day, tz):
-    with store.connection() as conn:
-        conn.execute('''CREATE TABLE IF NOT EXISTS awake_heart_rate (
-            account TEXT NOT NULL, day TEXT NOT NULL, timezone TEXT NOT NULL,
-            payload TEXT NOT NULL, PRIMARY KEY(account,day,timezone))''')
-        row = conn.execute('SELECT payload FROM awake_heart_rate WHERE account=? AND day=? AND timezone=?',
-                           (account, str(day), str(tz))).fetchone()
-    return json.loads(row[0]) if row else None
+def read_baseline(conn, user, day, tz):
+    row = conn.execute('SELECT payload FROM awake_heart_rate WHERE user_id = %s AND day = %s AND time_zone = %s',
+                       (user, day, str(tz))).fetchone()
+    return row[0] if row else None
 
 
-def save_baseline(store, account, day, tz, result, epoch):
-    read_baseline(store, account, day, tz)
-    with store.connection() as conn, conn:
-        store._check_epoch(conn, account, epoch)
-        conn.execute('INSERT OR REPLACE INTO awake_heart_rate VALUES (?,?,?,?)',
-                     (account, str(day), str(tz), json.dumps({k: v for k, v in result.items() if k != 'samples'})))
-        store._invalidate_days(conn, account)
-        # Frozen sleep pages must also be recalculated when a baseline changes.
-        conn.execute('DELETE FROM page_snapshots WHERE account=?', (account,))
-        conn.execute('INSERT INTO cache_epochs VALUES (?,1) ON CONFLICT(account) DO UPDATE SET epoch=epoch+1', (account,))
+def save_baseline(conn, user, day, tz, result):
+    conn.execute('INSERT INTO awake_heart_rate (user_id, day, time_zone, payload, updated_at) VALUES (%s, %s, %s, %s, now()) '
+                 'ON CONFLICT (user_id, day, time_zone) DO UPDATE SET payload = excluded.payload, updated_at = now()',
+                 (user, day, str(tz), json.dumps({k: v for k, v in result.items() if k != 'samples'})))
+
+
+def synced_through(conn, user):
+    """The instant up to which heart rate, sleep and exercise are certainly in storage (as strain_days.finalizable
+    judges it): the oldest of their sync cursors and the newest stored heart-rate sample. None before a full sync."""
+    cursors = conn.execute("SELECT count(*), min(synced_through) FROM sync_state WHERE user_id = %s "
+                           "AND data_type IN ('heart-rate', 'sleep', 'exercise') AND synced_through IS NOT NULL",
+                           (user,)).fetchone()
+    newest = conn.execute(
+        "SELECT (bucket - date '1970-01-01') * 86400 + offsets[array_length(offsets, 1)] FROM hr_days "
+        'WHERE user_id = %s ORDER BY bucket DESC LIMIT 1', (user,)).fetchone()
+    if cursors[0] < 3 or newest is None or newest[0] is None:
+        return None
+    return min(cursors[1], datetime.fromtimestamp(int(newest[0]), timezone.utc))
 
 
 async def collect_awake_hr(client, day, *, force=False, now=None):
-    if client.store is None:
+    """Calculates and saves day's awake heart rate from storage, once its inputs have synced past 22:00. A saved
+    `ok` result is returned as is unless `force`."""
+    from pg_source import run
+    user = getattr(client, 'user_id', None)
+    if user is None:
         raise ValueError('A connected account is required')
     tz = client.strain_timezone
     now = now or datetime.now(timezone.utc)
     cutoff = datetime.combine(day, time(22), tzinfo=tz)
     if now < cutoff:
         raise ValueError('Awake heart rate can be finalized after 22:00 local time')
-    lock = _locks.setdefault((asyncio.get_running_loop(), client.account_key, str(day), str(tz)), asyncio.Lock())
+    lock = _locks.setdefault((asyncio.get_running_loop(), user, str(day), str(tz)), asyncio.Lock())
     async with lock:
-        saved = await asyncio.to_thread(read_baseline, client.store, client.account_key, day, tz)
+        saved = await run(read_baseline, user, day, tz)
         if saved and saved['status'] == 'ok' and not force:
             return saved
-        epoch = await asyncio.to_thread(client.store.epoch, client.account_key)
-        # Fresh provider reads, independent of foreground stored-only mode.
+        through = await run(synced_through, user)
+        if through is None or through < cutoff:
+            raise ValueError('Heart rate for that evening has not synced yet; try again later')
         # Include the prior day's starts for sessions crossing midnight, plus
         # the next wake date so overnight sleeps overlapping the cutoff count.
         first, last = day - timedelta(days=1), day + timedelta(days=2)
@@ -147,24 +156,18 @@ async def collect_awake_hr(client, day, *, force=False, now=None):
             ('exercise', f'exercise.interval.civil_start_time >= "{first}" AND exercise.interval.civil_start_time < "{day}T22:00:00"', True),
         ]
         heart, sleeps, activities = await asyncio.gather(*(
-            client._fetch_points(kind, expression, reconcile=reconcile)
+            client._points(kind, expression, reconcile=reconcile)
             for kind, expression, reconcile in expressions))
         result = calculate_awake_hr(day, tz, heart, sleeps, activities)
         result['calculated_at'] = now.isoformat()
-        await asyncio.to_thread(save_baseline, client.store, client.account_key, day, tz, result, epoch)
-        if getattr(client, 'database', None) is not None:
-            from health_results import Results
-            await asyncio.to_thread(Results(client.database, client.db_account['user_id'], day).awake, day, result)
-        client._invalidate_calculations()
+        await run(save_baseline, user, day, tz, result)
         return result
 
 
 async def previous_awake_hr(client, sleep_day):
-    if getattr(client, 'store', None) is None:
+    """The saved awake heart rate of the day before `sleep_day`, or None (also for clients without storage)."""
+    user = getattr(client, 'user_id', None)
+    if user is None:
         return None
-    day = sleep_day - timedelta(days=1)
-    saved = await asyncio.to_thread(read_baseline, client.store, client.account_key, day, client.strain_timezone)
-    if saved is None and getattr(client, 'database', None) is not None:
-        from health_normalized_reads import awake_baseline
-        saved = await asyncio.to_thread(awake_baseline, client.database, client.db_account['user_id'], day)
-    return saved
+    from pg_source import run
+    return await run(read_baseline, user, sleep_day - timedelta(days=1), client.strain_timezone)

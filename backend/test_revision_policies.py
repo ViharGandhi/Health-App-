@@ -3,7 +3,7 @@ from copy import deepcopy
 from datetime import date, datetime, timedelta, timezone
 from unittest.mock import AsyncMock
 
-from google_health_client import GoogleHealthClient
+from health_reader import HealthReader
 from mock_sleep_stage_ranges import mock_stage_points
 from sleep_heart_rate import build_sleep_heart_rate
 from strain import clean_samples
@@ -24,7 +24,7 @@ def test_daily_conflict_uses_last_arrival():
     def point(value):
         return {'dailyRestingHeartRate': {'date': {'year': DAY.year, 'month': DAY.month, 'day': DAY.day},
                                          'beatsPerMinute': value}}
-    client = GoogleHealthClient('synthetic')
+    client = HealthReader()
     points = [point(56), point(60)]
     client._points = AsyncMock(return_value=points)
     assert asyncio.run(client.get_health_history(DAY, DAY, ('rhr',)))['rhr'][0]['value'] == 60

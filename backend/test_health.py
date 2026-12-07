@@ -5,10 +5,11 @@ from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
 
-from google_health_client import GoogleHealthClient
+from health_reader import HealthReader
 from health_trends import build_health_response, METRICS
 from main import app, _compute_real_recovery, _compute_real_strain
 from mock_data import get_mock_health
+from reader_testing import serve_reader
 
 
 class HealthTests(unittest.TestCase):
@@ -42,7 +43,7 @@ class HealthTests(unittest.TestCase):
             "get_health_history": AsyncMock(return_value={}),
             "get_intraday_heart_rate": AsyncMock(return_value=[]),
         })()
-        with patch("main._get_token", new=AsyncMock(return_value="token")), patch("main.GoogleHealthClient", return_value=client):
+        with patch("main._get_token", new=AsyncMock(return_value="token")), serve_reader(client):
             response = TestClient(app).get("/api/health?timeframe=M", headers={"X-User-Date": "2026-10-06"})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(response.json()["metrics"]["hrv"]), 30)
@@ -62,7 +63,7 @@ class HealthTests(unittest.TestCase):
         self.assertTrue(any(point.value is None for point in year.metrics["hrv"]))
 
     def test_google_daily_vital_fields_and_missing_values(self):
-        client = GoogleHealthClient("token")
+        client = HealthReader()
         calls = []
 
         async def points(data_type, filter_expr):
@@ -95,7 +96,7 @@ class HealthTests(unittest.TestCase):
         self.assertIn('daily_oxygen_saturation.date >= "2026-09-30"', calls[2][1])
 
     def test_recovery_history_fetches_only_hrv_and_rhr(self):
-        client = GoogleHealthClient("token")
+        client = HealthReader()
         calls = []
 
         async def points(data_type, _filter_expr):
@@ -118,7 +119,7 @@ class HealthTests(unittest.TestCase):
                 (datetime.combine(date.today(), datetime.min.time()) + timedelta(hours=8, minutes=5), 80.0),
             ]),
         })()
-        with patch("main._get_token", new=AsyncMock(return_value="token")), patch("main.GoogleHealthClient", return_value=client):
+        with patch("main._get_token", new=AsyncMock(return_value="token")), serve_reader(client):
             response = TestClient(app).get("/api/health")
         self.assertEqual(response.status_code, 200)
         data = response.json()
@@ -143,7 +144,7 @@ class HealthTests(unittest.TestCase):
         self.assertIsNone(result.metrics["hrv"][1].value)
 
     def test_optional_deep_sleep_hrv_is_distinct_from_daily_average(self):
-        client = GoogleHealthClient("token")
+        client = HealthReader()
         client._points = lambda *args: asyncio.sleep(0, result=[{
             "dailyHeartRateVariability": {
                 "date": {"year": 2026, "month": 10, "day": 1},
@@ -215,7 +216,7 @@ class HealthTests(unittest.TestCase):
             "get_health_history": AsyncMock(return_value=history),
             "get_sleep_session": AsyncMock(return_value={"total_duration": 27000, "in_bed_duration": 28800, "sleep_duration_available": True}),
         })()
-        with patch("main._get_token", new=AsyncMock(return_value="token")), patch("main.GoogleHealthClient", return_value=client), \
+        with patch("main._get_token", new=AsyncMock(return_value="token")), serve_reader(client), \
              patch("main._recovery_sleep_need", new=AsyncMock(return_value=None)):
             response = TestClient(app).get("/api/recovery")
         self.assertEqual(response.status_code, 200)
@@ -231,7 +232,7 @@ class HealthTests(unittest.TestCase):
             "get_health_history": AsyncMock(return_value={"hrv": [], "rhr": []}),
             "get_sleep_session": AsyncMock(return_value=None),
         })()
-        with patch("main._get_token", new=AsyncMock(return_value="token")), patch("main.GoogleHealthClient", return_value=client), \
+        with patch("main._get_token", new=AsyncMock(return_value="token")), serve_reader(client), \
              patch("main._recovery_sleep_need", new=AsyncMock(return_value=None)):
             response = TestClient(app).get("/api/recovery", headers={"X-User-Date": "2026-09-30"})
             invalid = TestClient(app).get("/api/recovery", headers={"X-User-Date": "not-a-date"})

@@ -1,7 +1,7 @@
 # Effort ratings and morning check-ins
 
-Two things the user enters, saved per account in the normalized SQLite database
-(`backend/user_inputs.py`, tables created on first use). Demo mode shows the
+Two things the user enters, saved per user in Postgres (`backend/user_inputs.py`,
+tables `effort_ratings` and `morning_checkins` from `pg/migrations/0001_initial.sql`). Demo mode shows the
 controls but saves nothing; saving needs a connected account (401 otherwise).
 
 ## Workout effort (effort load)

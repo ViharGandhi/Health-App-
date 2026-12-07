@@ -7,11 +7,16 @@ from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
 
-from main import app, _compute_connected_recovery, _compute_real_sleep, _demo_recovery_analytics, _recovery_sleep_need
+from main import app, _compute_connected_recovery, _compute_real_sleep, _demo_recovery_analytics, _sleep_screen_need
 from mock_data import get_mock_dashboard
 from mock_recovery import MockRecoveryClient
 from recovery_analytics import build_recovery_analytics, mock_recovery_history, typical_ranges
 from recovery_score import recovery_from_history
+from reader_testing import serve_reader
+import pytest
+
+# The fake clients here are not Postgres; pulse's stored features use their defaults.
+pytestmark = pytest.mark.usefixtures('pulse_store_stub')
 
 
 DAY = date(2026, 10, 4)
@@ -109,7 +114,7 @@ class RecoveryAnalyticsTests(unittest.TestCase):
         client.points['daily-oxygen-saturation'] = []
         expected = asyncio.run(_compute_connected_recovery(client, DAY, 30))
         client.calls.clear()
-        with patch('main._get_token', new=AsyncMock(return_value='token')), patch('main.GoogleHealthClient', return_value=client):
+        with patch('main._get_token', new=AsyncMock(return_value='token')), serve_reader(client):
             response = TestClient(app).get('/api/recovery/analytics', headers={'X-User-Date': DAY.isoformat(), 'X-User-Age': '30'})
         self.assertEqual(response.status_code, 200)
         data = response.json()
@@ -118,7 +123,8 @@ class RecoveryAnalyticsTests(unittest.TestCase):
         self.assertEqual(data['days'][-1]['recovery'], expected.score)
         self.assertIsNotNone(data['days'][-1]['sleep_performance'])
         self.assertEqual(len(client.calls), 12)
-        need = asyncio.run(_recovery_sleep_need(client, DAY, 30))
+        # The night's sleep performance (the Home Sleep ring) uses the Sleep screen's need: pulse's.
+        need, _ = asyncio.run(_sleep_screen_need(client, DAY, 30))
         existing_sleep = asyncio.run(_compute_real_sleep(client, DAY, need, 30))
         self.assertEqual(data['days'][-1]['sleep_performance'], existing_sleep.score)
         self.assertTrue(all(d['sleep_performance'] is None for d in data['days'][:-1]))

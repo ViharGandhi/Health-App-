@@ -47,3 +47,6 @@ local-exports/
 /output/pdf/
 /tmp/pdfs/
 /ticket-replica/
+
+# Real health readings exported for local validation; never commit.
+validation/fitbit_air/fixtures/

@@ -1,6 +1,5 @@
-import tempfile
 from datetime import date
-from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -8,18 +7,19 @@ from fastapi.testclient import TestClient
 
 import main
 import user_inputs
-from health_database import HealthDatabase
+import user_profile
 
 
 HEADERS = {'X-User-Date': '2026-11-13', 'X-User-Timezone': 'UTC'}
 
 
+def new_user(pg, name):
+    return pg.execute('INSERT INTO users (google_health_user_id) VALUES (%s) RETURNING user_id', (name,)).fetchone()[0]
+
+
 @pytest.fixture
-def owner():
-    with tempfile.TemporaryDirectory() as directory:
-        db = HealthDatabase(Path(directory) / 'health.sqlite3')
-        user = db.ensure_account('provider-user')['user_id']
-        yield db, user
+def owner(pg):
+    return pg, new_user(pg, 'provider-user')
 
 
 def test_effort_load_is_rpe_times_minutes_and_upserts(owner):
@@ -36,7 +36,7 @@ def test_effort_load_is_rpe_times_minutes_and_upserts(owner):
 
 def test_checkins_upsert_per_day_and_stay_per_user(owner):
     db, user = owner
-    other = db.ensure_account('someone-else')['user_id']
+    other = new_user(db, 'someone-else')
     user_inputs.save_checkin(db, user, date(2026, 11, 13), 2)
     user_inputs.save_checkin(db, user, date(2026, 11, 13), 4)
     assert user_inputs.checkins(db, user, date(2026, 11, 1), date(2026, 11, 13)) == [{'date': '2026-11-13', 'feeling': 4}]
@@ -45,7 +45,7 @@ def test_checkins_upsert_per_day_and_stay_per_user(owner):
 
 def test_endpoints_validate_and_round_trip(owner):
     client = TestClient(main.app)
-    with patch.object(main, '_input_owner', AsyncMock(return_value=owner)):
+    with patch.object(main, '_input_owner', AsyncMock(return_value=owner[1])):
         saved = client.put('/api/effort', headers=HEADERS, json={'activity_id': 'abc', 'date': '2026-11-13', 'rpe': 6, 'minutes': 45})
         assert saved.status_code == 200 and saved.json()['load'] == 270
         for body in ({'activity_id': 'abc', 'date': '2026-11-13', 'rpe': 11, 'minutes': 45},
@@ -67,13 +67,13 @@ def test_saving_needs_a_connected_account():
 def test_birth_date_is_remembered_and_drives_age(owner):
     db, user = owner
     client = TestClient(main.app)
-    with patch.object(main, '_input_owner', AsyncMock(return_value=owner)), \
+    with patch.object(main, '_input_owner', AsyncMock(return_value=user)), \
          patch.object(main, '_get_token', AsyncMock(return_value='token')), \
-         patch.object(main, '_google_client', return_value=type('C', (), {'database': db, 'db_account': {'user_id': user}, 'strain_timezone': 'UTC'})()):
+         patch.object(main, '_health_client', return_value=SimpleNamespace(user_id=user, strain_timezone='UTC')):
         saved = client.put('/api/profile', headers=HEADERS, json={'birth_date': '2003-11-05'})
         assert saved.status_code == 200 and saved.json()['age'] == 23 and saved.json()['birth_date'] == '2003-11-05'
         assert client.put('/api/profile', headers=HEADERS, json={'birth_date': '2003-11-05'}).status_code == 200
         assert client.put('/api/profile', headers=HEADERS, json={'birth_date': '2015-01-01'}).status_code == 400
     # Age follows the calendar: 22 the day before the birthday, 23 on it.
-    assert db.profile(user, date(2026, 11, 4))['age'] == 22
-    assert db.profile(user, date(2026, 11, 5))['age'] == 23
+    assert user_profile.profile(db, user, date(2026, 11, 4))['age'] == 22
+    assert user_profile.profile(db, user, date(2026, 11, 5))['age'] == 23

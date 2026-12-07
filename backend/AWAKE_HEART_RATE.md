@@ -13,30 +13,20 @@ valid raw BPM samples, never over the chart's 15-minute medians. Identical
 timestamps count once; conflicting timestamps and invalid BPM are excluded.
 Missing main sleep or missing readings leave the component unavailable.
 
-The mean, sample count and exclusion metadata are stored by account, date and timezone in
-`awake_heart_rate` in the existing health SQLite database. Recalculating replaces
-the baseline and invalidates frozen Sleep, Home and Recovery snapshots. Raw awake
+The mean, sample count and exclusion metadata are stored by user, date and timezone in
+the Postgres `awake_heart_rate` table. Recalculating replaces the baseline. Raw awake
 samples are used only in memory and discarded after calculation. The general
 intraday mean is a separate daily summary and does not replace this filtered mean.
 
 ## Automatic collection
 
-The backend lifespan starts `awake_hr_scheduler.py` for the personal account
-configured in `backend/.env`:
-
-```
-GOOGLE_HEALTH_SESSION_COOKIE=<signed soma_session value>
-AWAKE_HR_TIMEZONE=Asia/Calcutta
-```
-
-The scheduler wakes at 22:00 in that timezone, and checks for missed work on
-startup and every five minutes. It repairs yesterday for today's score and,
-after 22:00, saves today for tomorrow. Successful days are not downloaded again
-unless explicitly recalculated. Failures/empty results retry every five minutes.
-The backend and computer must remain running for collection at 22:00; after
-downtime it catches up on startup. Provider upload lag can be repaired manually.
-The cookie must identify the connected account and contain refresh credentials;
-OAuth client credentials retain their original environment names.
+The backend lifespan starts `awake_hr_scheduler.py` beside the sync worker (it is
+off when the worker is). Every five minutes, for each user with a live Google grant
+and in that user's stored time zone, it repairs yesterday for today's score and,
+after 22:00, saves today for tomorrow. A day is calculated only once its heart rate,
+sleep and exercise have synced past 22:00 (the sync cursors and the newest stored
+heart-rate sample); until then it waits for the next pass. Successful days are not
+recalculated unless explicitly requested.
 
 ## APIs
 

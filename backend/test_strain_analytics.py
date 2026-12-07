@@ -1,18 +1,17 @@
 import asyncio
-import json
 import unittest
 from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-import httpx
 import pytest
 from fastapi.testclient import TestClient
 
 from main import app, _compute_real_strain
-from google_health_client import GoogleHealthClient, WEARABLES
+from health_reader import HealthReader
 from strain_service import _daily_cache
 from strain_analytics import strain_day, strain_range_start
+from reader_testing import serve_reader
 
 
 class StrainAnalyticsTests(unittest.TestCase):
@@ -85,7 +84,7 @@ class StrainAnalyticsTests(unittest.TestCase):
                                  get_workout_sessions=AsyncMock(return_value=[self.session()]),
                                  get_daily_steps=AsyncMock(return_value={self.day: 0}),
                                  get_sleep_stage_points=AsyncMock(return_value=[]), get_health_history=AsyncMock(return_value={}), account_key="fixture")
-        with patch("main._get_token", AsyncMock(return_value="test-token")), patch("main.GoogleHealthClient", return_value=client), patch("main._compute_connected_recovery", AsyncMock(return_value=SimpleNamespace(score=None))):
+        with patch("main._get_token", AsyncMock(return_value="test-token")), serve_reader(client), patch("main._compute_connected_recovery", AsyncMock(return_value=SimpleNamespace(score=None))):
             response = TestClient(app).get("/api/strain/analytics", headers={"X-User-Date": str(self.day), "X-User-Age": "22"})
         self.assertEqual(response.status_code, 200)
         result = response.json()
@@ -116,33 +115,8 @@ class StrainAnalyticsTests(unittest.TestCase):
             response = TestClient(app).get("/api/strain/analytics?end_date=2026-10-07", headers={"X-User-Date": str(self.day)})
         self.assertEqual(response.status_code, 400)
 
-    def test_steps_rollup_posts_pages_and_splits_at_ninety_days(self):
-        requests = []
-        def respond(request):
-            requests.append(request)
-            if len(requests) == 1:
-                return httpx.Response(200, json={"rollupDataPoints": [
-                    {"civilStartTime": {"date": {"year": 2026, "month": 7, "day": 1}}, "steps": {"countSum": "0"}},
-                    {"civilStartTime": {"date": {"year": 2026, "month": 7, "day": 2}}},
-                ], "nextPageToken": "next"})
-            return httpx.Response(200, json={"rollupDataPoints": []})
-        client = GoogleHealthClient("test-token")
-        mock_client = httpx.AsyncClient(transport=httpx.MockTransport(respond))
-        with patch("google_health_client.httpx.AsyncClient", return_value=mock_client):
-            result = asyncio.run(client.get_daily_steps(date(2026, 7, 1), date(2026, 10, 6)))
-        self.assertEqual(result, {date(2026, 7, 1): 0})
-        self.assertEqual(len(requests), 3)
-        body = json.loads(requests[0].content)
-        self.assertEqual(requests[0].method, "POST")
-        self.assertTrue(requests[0].url.path.endswith("/steps/dataPoints:dailyRollUp"))
-        self.assertEqual(body["dataSourceFamily"], WEARABLES)
-        self.assertEqual(body["windowSizeDays"], 1)
-        self.assertEqual(body["range"]["end"], {"date": {"year": 2026, "month": 9, "day": 29}})
-        self.assertEqual(json.loads(requests[1].content)["pageToken"], "next")
-        self.assertNotIn("pageToken", json.loads(requests[2].content))
-
     def test_exercise_duration_uses_active_time_or_physical_time_across_dst(self):
-        client = GoogleHealthClient("test-token")
+        client = HealthReader()
         interval = {"startTime": "2026-10-25T00:30:00Z", "endTime": "2026-10-25T01:30:00Z",
                     "startUtcOffset": "7200s", "endUtcOffset": "3600s"}
         client._points = AsyncMock(return_value=[{"exercise": {"interval": interval, "exerciseType": "WEIGHTLIFTING", "activeDuration": "1800s"}},

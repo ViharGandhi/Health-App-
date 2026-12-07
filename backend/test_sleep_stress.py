@@ -1,11 +1,7 @@
-import sqlite3
-import tempfile
 import unittest
-from contextlib import closing
 from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from math import log
-from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
@@ -17,7 +13,13 @@ from sleep_stress import (
     ValidWindow, adapt_google_hrv, adapt_google_sleep, build_baseline,
     prepare_night, score_night, summarize_nights,
 )
-from sleep_stress_store import SleepStressStore
+from sleep_stress_pipeline import save_night, saved_night
+from reader_testing import serve_reader
+from health_reader import HealthReader
+import pytest
+
+# The fake clients here are not Postgres; pulse's stored features use their defaults.
+pytestmark = pytest.mark.usefixtures('pulse_store_stub')
 
 
 UTC = timezone.utc
@@ -197,19 +199,6 @@ class SleepStressTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             adapt_google_hrv(points, "guess")
 
-    def test_store_upsert_is_idempotent(self):
-        current = make_night(DAY, [(20, 80, 5)] * 4)
-        result = score_night(current, baseline_history())
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "stress.sqlite3"
-            store = SleepStressStore(path)
-            store.upsert(result, current)
-            store.upsert(result, current)
-            self.assertEqual(store.get(result["sleep_id"]), result)
-            with closing(sqlite3.connect(path)) as connection:
-                self.assertEqual(connection.execute("SELECT COUNT(*) FROM sleep_stress").fetchone()[0], 1)
-                self.assertEqual(connection.execute("SELECT COUNT(*) FROM sleep_stress_windows").fetchone()[0], 4)
-
     def test_mock_history_is_stable_and_mixed(self):
         results = mock_sleep_stress_history(DAY, 14)
         self.assertEqual(results, mock_sleep_stress_history(DAY, 14))
@@ -226,7 +215,7 @@ class SleepStressTests(unittest.TestCase):
         self.assertTrue(response.json()["is_mock"])
         self.assertEqual(len(response.json()["nights"]), 14)
         self.assertEqual(len(response.json()["totals"]), 14)
-        with patch("main._get_token", new=AsyncMock(return_value="connected")), \
+        with patch("main._get_token", new=AsyncMock(return_value="connected")), serve_reader(HealthReader()), \
              patch("main.compute_connected_sleep_stress", new=AsyncMock(return_value=[])) as compute, \
              patch.dict("main.os.environ", {"SLEEP_STRESS_HRV_ANCHOR": ""}):
             connected = client.get("/api/sleep/stress")
@@ -256,32 +245,6 @@ class SleepStressTests(unittest.TestCase):
             self.assertEqual(september_29["stressed_minutes"], long_range["stressed_minutes"])
             self.assertEqual(september_29["nights_available"], long_range["nights_available"])
 
-    def test_connected_pipeline_with_google_shaped_mock_points(self):
-        sleep_points, hrv_points, hr_points = [], [], []
-        for offset in range(14, -1, -1):
-            sleep, hrv, hr = _raw_night(DAY - timedelta(days=offset))
-            sleep_points.append(sleep)
-            hrv_points.extend(hrv)
-            hr_points.extend(hr)
-        source = type("Source", (), {
-            "get_sleep_stress_points": AsyncMock(return_value=(sleep_points, hrv_points, hr_points)),
-        })()
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "live.sqlite3"
-            with patch("main._get_token", new=AsyncMock(return_value="connected")), \
-                 patch("main.GoogleHealthClient", return_value=source), \
-                 patch.dict("main.os.environ", {
-                     "SLEEP_STRESS_HRV_ANCHOR": "start", "SLEEP_STRESS_DB_PATH": str(path)}):
-                response = TestClient(app).get("/api/sleep/stress?days=1",
-                                               headers={"X-User-Date": DAY.isoformat()})
-            self.assertEqual(response.status_code, 200)
-            data = response.json()
-            self.assertFalse(data["is_mock"])
-            self.assertEqual(len(data["nights"]), 1)
-            self.assertEqual(data["nights"][0]["status"], "ok")
-            self.assertEqual(SleepStressStore(path).get(data["nights"][0]["sleep_id"]), data["nights"][0])
-
-
     def test_unverified_timing_withholds_scores_even_with_full_baseline(self):
         import asyncio
         from sleep_stress_pipeline import compute_connected_sleep_stress
@@ -292,17 +255,51 @@ class SleepStressTests(unittest.TestCase):
             hrv.extend(variability)
             hr.extend(heart)
         source = type("Source", (), {"get_sleep_stress_points": AsyncMock(return_value=(sleep, hrv, hr))})()
-        with tempfile.TemporaryDirectory() as directory:
-            store = SleepStressStore(Path(directory) / 'stress.sqlite3')
-            results = asyncio.run(compute_connected_sleep_stress(source, DAY, DAY, None, store))
-            self.assertEqual(len(results), 1)
-            result = results[0]
-            self.assertEqual(result['status'], 'timing_unverified')
-            self.assertFalse(result['alignment_verified'])
-            self.assertGreaterEqual(result['nights_available'], 7)
-            self.assertIsNone(result['stress_pct'])
-            self.assertEqual(result['episodes'], [])
-            self.assertIsNone(store.get(result['sleep_id']))
+        source.user_id = 1  # never saved without a configured anchor: no database is reached
+        results = asyncio.run(compute_connected_sleep_stress(source, DAY, DAY, None))
+        self.assertEqual(len(results), 1)
+        result = results[0]
+        self.assertEqual(result['status'], 'timing_unverified')
+        self.assertFalse(result['alignment_verified'])
+        self.assertGreaterEqual(result['nights_available'], 7)
+        self.assertIsNone(result['stress_pct'])
+        self.assertEqual(result['episodes'], [])
+
+
+def stress_user(pg):
+    return pg.execute("INSERT INTO users (google_health_user_id) VALUES ('stress') RETURNING user_id").fetchone()[0]
+
+
+def test_saving_a_night_is_idempotent(pg):
+    user = stress_user(pg)
+    current = make_night(DAY, [(20, 80, 5)] * 4)
+    result = score_night(current, baseline_history())
+    save_night(pg, user, result, current)
+    save_night(pg, user, result, current)
+    assert saved_night(pg, user, result["sleep_id"]) == result
+    assert pg.execute("SELECT COUNT(*) FROM sleep_stress_results").fetchone()[0] == 1
+    assert pg.execute("SELECT COUNT(*) FROM sleep_stress_windows").fetchone()[0] == 4
+
+
+def test_connected_pipeline_with_google_shaped_mock_points(pg):
+    sleep_points, hrv_points, hr_points = [], [], []
+    for offset in range(14, -1, -1):
+        sleep, hrv, hr = _raw_night(DAY - timedelta(days=offset))
+        sleep_points.append(sleep)
+        hrv_points.extend(hrv)
+        hr_points.extend(hr)
+    user = stress_user(pg)
+    source = type("Source", (), {
+        "get_sleep_stress_points": AsyncMock(return_value=(sleep_points, hrv_points, hr_points)), "user_id": user,
+    })()
+    with patch("main._get_token", new=AsyncMock(return_value="connected")), serve_reader(source, user), \
+            patch.dict("main.os.environ", {"SLEEP_STRESS_HRV_ANCHOR": "start"}):
+        response = TestClient(app).get("/api/sleep/stress?days=1", headers={"X-User-Date": DAY.isoformat()})
+    assert response.status_code == 200
+    data = response.json()
+    assert data["is_mock"] is False and len(data["nights"]) == 1 and data["nights"][0]["status"] == "ok"
+    saved = saved_night(pg, user, data["nights"][0]["sleep_id"])
+    assert {key: data["nights"][0][key] for key in saved} == saved
 
 
 if __name__ == "__main__":

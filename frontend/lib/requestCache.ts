@@ -1,29 +1,16 @@
-/** Short-lived browser memory only; never persist health responses in localStorage. */
+/** Shares one in-flight request per key; nothing is kept after it settles. Never persists health responses. */
 export class RequestCache {
-  private values = new Map<string, { expires: number; value: unknown }>();
   private pending = new Map<string, Promise<unknown>>();
-  private generation = 0;
 
+  /** Forget in-flight requests (sign-out, new data): the next read starts a fresh request. */
   clear() {
-    this.generation++;
-    this.values.clear();
     this.pending.clear();
   }
 
-  async get<T>(key: string, fetcher: () => Promise<T>, ttl = 120000): Promise<T> {
-    const cached = this.values.get(key);
-    if (cached && cached.expires > Date.now()) return cached.value as T;
+  get<T>(key: string, fetcher: () => Promise<T>): Promise<T> {
     const existing = this.pending.get(key);
     if (existing) return existing as Promise<T>;
-    const generation = this.generation;
-    const request = fetcher().then(value => {
-      if (generation === this.generation) {
-        this.values.delete(key);
-        this.values.set(key, { expires: Date.now() + ttl, value });
-        if (this.values.size > 64) this.values.delete(this.values.keys().next().value!);
-      }
-      return value;
-    }).finally(() => {
+    const request = fetcher().finally(() => {
       if (this.pending.get(key) === request) this.pending.delete(key);
     });
     this.pending.set(key, request);

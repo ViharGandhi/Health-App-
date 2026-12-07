@@ -10,8 +10,9 @@ from models import (
     SleepTrendDay, SleepTrendResponse,
 )
 from sleep_consistency import (
-    SleepConsistencyCalculator, SleepNight, consistency_label, score_main_sleep,
+    DailyConsistencyScore, SleepConsistencyCalculator, SleepNight, consistency_label, score_main_sleep,
 )
+from pulse_scoring import sri_display
 from sleep_efficiency import SleepEfficiencyCalculator
 from validity import sleep_duration
 
@@ -94,9 +95,12 @@ def build_sleep_trend(
 
 
 def build_consistency_scores(
-    records: list[dict], end: date, timeframe: str, is_mock: bool,
+    records: list[dict], end: date, timeframe: str, is_mock: bool, sri: dict[date, float | None],
 ) -> SleepConsistencyScoreResponse:
-    """Score each wake date, then group scored days into rolling chart buckets."""
+    """Score each wake date with a main sleep, then group scored days into rolling chart buckets.
+
+    The score is pulse's Sleep Regularity Index display value, max(0, SRI) (`sri` by wake date, pulse_days);
+    drift_minutes stays the clock-time drift against the four preceding nights."""
     start = range_start(end, timeframe)
     previous_end = start - timedelta(days=1)
     previous_start = range_start(previous_end, timeframe)
@@ -104,7 +108,12 @@ def build_consistency_scores(
         record["date"]: SleepNight(record["date"], record["bed_time"], record["wake_time"])
         for record in records if record["bed_time"] < record["wake_time"]
     }
-    daily = {day: score_main_sleep(night, by_date) for day, night in by_date.items()}
+    def scored(day: date, night: SleepNight) -> DailyConsistencyScore:
+        timing = score_main_sleep(night, by_date)
+        value = sri.get(day)
+        return DailyConsistencyScore(sri_display(value) if value is not None else None,
+                                     timing.drift_minutes, timing.prior_nights)
+    daily = {day: scored(day, night) for day, night in by_date.items()}
 
     def values_between(first: date, last: date) -> list[float]:
         return [result.score for day, result in daily.items()
